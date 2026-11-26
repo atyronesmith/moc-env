@@ -92,9 +92,10 @@ def _summary_section(inventory: ChartInventory, rendered: set[str]) -> list[str]
         rows = [
             [
                 (
-                    ", ".join(
-                        _chart_cell(name, rendered)
-                        for name in value
+                    _summary_cell(
+                        value,
+                        table.extras.get(str(row[0])),
+                        chart_label=lambda name: _chart_cell(name, rendered),
                     )
                     if table.name in {"Workload features", "Hub groups"}
                     and index == 1

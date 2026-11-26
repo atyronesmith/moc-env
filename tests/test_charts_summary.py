@@ -10,7 +10,6 @@ from fakes import FakeGitHubClient
 from moc_env.charts import (
     ChartCluster,
     ChartInventory,
-    _summary_cell,
     _summary_tables,
     collect_chart_inventory,
     render_chart_inventory,
@@ -67,15 +66,10 @@ def assert_attribution(test: unittest.TestCase, inventory: ChartInventory) -> No
     workload_table = tables["Workload clusters"]
     features = {}
     for column, cell in tables["Workload features"].rows:
-        common = set()
-        extras = {}
-        for section in _summary_cell(cell).split("; "):
-            if section.startswith("also on "):
-                cluster, charts = section[len("also on "):].split(": ", 1)
-                extras[cluster] = set(charts.split(", "))
-            elif section:
-                common.update(section.split(", "))
-        features[column] = common, extras
+        features[column] = set(cell), {
+            cluster: set(charts)
+            for cluster, charts in tables["Workload features"].extras.get(column, {}).items()
+        }
     by_name = {cluster.name: cluster for cluster in inventory.clusters if cluster.kind == "workload"}
     for row in workload_table.rows:
         attributed = set()
@@ -127,8 +121,11 @@ class ChartsSummaryTest(unittest.TestCase):
         self.assertEqual(inventory.gated_application_sets, ("another-set", "extra-set"))
         tables = {table.name: table for table in _summary_tables(inventory)}
         self.assertEqual(tables["Workload features"].rows[-1], (
-            "extra-set", "c; also on beta-worker: d",
+            "extra-set", ("c",),
         ))
+        self.assertEqual(tables["Workload features"].extras, {
+            "extra-set": {"beta-worker": ("d",)},
+        })
         assert_attribution(self, inventory)
 
     def test_different_sets_show_common_charts_and_cluster_specific_extras(self) -> None:
@@ -142,14 +139,22 @@ class ChartsSummaryTest(unittest.TestCase):
         )))
         tables = {table.name: table for table in _summary_tables(inventory)}
         self.assertEqual(tables["Workload features"].rows[-1], (
-            "extra-set", "c; also on beta-worker: d; also on gamma-worker: e",
+            "extra-set", ("c",),
         ))
+        self.assertEqual(tables["Workload features"].extras, {
+            "extra-set": {"beta-worker": ("d",), "gamma-worker": ("e",)},
+        })
         assert_attribution(self, inventory)
-        for fmt in ("text", "markdown", "json"):
+        for fmt in ("text", "markdown"):
             self.assertIn(
                 "c; also on beta-worker: d; also on gamma-worker: e",
                 render_chart_inventory(inventory, format=fmt),
             )
+        rows = json.loads(render_chart_inventory(inventory, format="json"))["tables"]["workload_features"]["rows"]
+        self.assertTrue(all(isinstance(row[1], list) for row in rows))
+        self.assertEqual(rows[-1], [
+            "extra-set", ["c"], {"extras": {"beta-worker": ["d"], "gamma-worker": ["e"]}},
+        ])
 
     def test_disjoint_sets_do_not_invent_common_charts(self) -> None:
         inventory = self.inventory()
@@ -159,8 +164,11 @@ class ChartsSummaryTest(unittest.TestCase):
             for cluster, chart in zip(workloads, ("a", "b"))
         ))
         self.assertEqual(_summary_tables(inventory)[1].rows, (
-            ("baseline", "also on alpha-worker: a; also on beta-worker: b"),
+            ("baseline", ()),
         ))
+        self.assertEqual(_summary_tables(inventory)[1].extras, {
+            "baseline": {"alpha-worker": ("a",), "beta-worker": ("b",)},
+        })
         assert_attribution(self, inventory)
 
     def test_all_summary_formats_have_the_same_feature_columns(self) -> None:

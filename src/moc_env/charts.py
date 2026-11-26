@@ -6,8 +6,8 @@ import fnmatch
 import json
 import re
 import textwrap
-from dataclasses import dataclass
-from typing import Any, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Callable, Mapping, Sequence
 
 import yaml
 
@@ -100,11 +100,12 @@ class ChartInventory:
 
 @dataclass(frozen=True)
 class SummaryTable:
-    """One presentation table derived entirely from collected chart rows."""
+    """One table, with optional cluster-specific extras keyed by row label."""
 
     name: str
     columns: tuple[str, ...]
     rows: tuple[tuple[Any, ...], ...]
+    extras: dict[str, dict[str, tuple[str, ...]]] = field(default_factory=dict)
 
 
 def footer(ref: str, sha: str) -> str:
@@ -1469,25 +1470,25 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
     tables.append(SummaryTable("Workload clusters", columns, rows))
 
     feature_rows: list[tuple[Any, ...]] = []
+    feature_extras: dict[str, dict[str, tuple[str, ...]]] = {}
     for column in columns[1:-1]:
         per_cluster = charts_by_column.get(column, {})
         chart_sets = list(per_cluster.values())
         common = set.intersection(*chart_sets) if chart_sets else set()
-        cell: tuple[str, ...] | str = tuple(sorted(common))
-        if any(charts != common for charts in chart_sets):
-            parts = [", ".join(sorted(common))] if common else []
-            parts.extend(
-                f"also on {cluster}: {', '.join(sorted(charts - common))}"
-                for cluster, charts in sorted(per_cluster.items())
-                if charts - common
-            )
-            cell = "; ".join(parts)
-        feature_rows.append((column, cell))
+        extras = {
+            cluster: tuple(sorted(charts - common))
+            for cluster, charts in sorted(per_cluster.items())
+            if charts - common
+        }
+        if extras:
+            feature_extras[column] = extras
+        feature_rows.append((column, tuple(sorted(common))))
     tables.append(
         SummaryTable(
             "Workload features",
             ("Feature", "Charts it installs"),
             tuple(feature_rows),
+            extras=feature_extras,
         )
     )
 
@@ -1624,16 +1625,37 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
     return tables
 
 
-def _summary_cell(value: Any) -> str:
+def _summary_cell(
+    value: Any,
+    extras: Mapping[str, tuple[str, ...]] | None = None,
+    *,
+    chart_label: Callable[[str], str] = str,
+) -> str:
     if isinstance(value, (list, tuple)):
-        return ", ".join(str(item) for item in value)
-    return str(value)
+        common = ", ".join(chart_label(str(item)) for item in value)
+    else:
+        common = str(value)
+    if not extras:
+        return common
+    parts = [common] if common else []
+    parts.extend(
+        f"also on {cluster}: {', '.join(chart_label(chart) for chart in charts)}"
+        for cluster, charts in extras.items()
+    )
+    return "; ".join(parts)
+
+
+def _summary_row(table: SummaryTable, row: tuple[Any, ...]) -> list[str]:
+    return [
+        _summary_cell(value, table.extras.get(str(row[0])) if index == 1 else None)
+        for index, value in enumerate(row)
+    ]
 
 
 def _summary_text_table(table: SummaryTable) -> list[str]:
     headers = [str(column) for column in table.columns]
     rendered = [
-        [_summary_cell(value) for value in row] for row in table.rows
+        _summary_row(table, row) for row in table.rows
     ]
     widths = [
         max([len(headers[index]), *(len(row[index]) for row in rendered)])
@@ -1642,7 +1664,12 @@ def _summary_text_table(table: SummaryTable) -> list[str]:
     list_columns = [
         index
         for index in range(len(headers))
-        if any(isinstance(row[index], (list, tuple)) for row in table.rows)
+        if any(
+            isinstance(row[index], (list, tuple))
+            # Extras cells used to be strings; retain their wrapping behavior.
+            and not (index == 1 and str(row[0]) in table.extras)
+            for row in table.rows
+        )
     ]
     wrapped = list_columns[-1] if list_columns else None
     if wrapped is not None and wrapped == len(headers) - 1:
@@ -1820,7 +1847,7 @@ def _render_summary_markdown(inventory: ChartInventory) -> str:
             _markdown_table(
                 [str(column) for column in table.columns],
                 [
-                    [_summary_cell(value) for value in row]
+                    _summary_row(table, row)
                     for row in table.rows
                 ],
                 {
@@ -1865,7 +1892,12 @@ def _render_summary_json(inventory: ChartInventory) -> str:
         tables[keys[table.name]] = {
             "name": table.name,
             "columns": list(table.columns),
-            "rows": [list(row) for row in table.rows],
+            "rows": [
+                [*row, {"extras": table.extras[str(row[0])]}]
+                if str(row[0]) in table.extras
+                else list(row)
+                for row in table.rows
+            ],
         }
     document = {
         "repository": OAC_APPS_REPOSITORY,
