@@ -247,6 +247,8 @@ def _page_chart_entries(
         "Hub, once for each workload cluster",
     )
     group(reference.workload_baseline, "Workload feature", "baseline")
+    for gated in reference.workload_gated:
+        group(gated.charts, "Workload feature", gated.name)
     for feature in reference.workload_features:
         group(feature.charts, "Workload feature", feature.name)
     return tuple(

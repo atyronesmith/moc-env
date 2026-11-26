@@ -16,6 +16,7 @@ from typing import Any, Iterable, Mapping, Sequence
 import yaml
 
 MISSING_DEFAULT = "(not in values.yaml)"
+WORKLOAD_GATED_HEADING = "Charts workload clusters on compliant hubs also receive"
 _DEFAULT_WIDTH = 60
 
 _MARKDOWN_RULE = "---"
@@ -173,6 +174,7 @@ class ChartReference:
     charts: tuple[ChartEntry, ...]
     undeployed_count: int
     library_count: int
+    workload_gated: tuple[ChartList, ...] = ()
 
 
 def compact_json(value: Any) -> str:
@@ -645,6 +647,20 @@ def _markdown_detail(detail: str) -> str:
     return _escape_markdown_text(detail)
 
 
+def _gated_detail_markdown(detail: str) -> str:
+    """Code-span gate paths while keeping feature requirements as prose."""
+
+    parts = []
+    for condition in detail.split("; "):
+        if condition.startswith("marker "):
+            parts.append("marker " + _code_span(condition[len("marker "):]))
+        elif condition.startswith("requires ") and not condition.startswith("requires feature "):
+            parts.append("requires " + _code_span(condition[len("requires "):]))
+        else:
+            parts.append(_escape_markdown_text(condition))
+    return "; ".join(parts)
+
+
 def _link(name: str, rendered: set[str]) -> str:
     return f"[{name}](#{name})" if name in rendered else name
 
@@ -918,6 +934,12 @@ def render_markdown(
     lines.extend(
         f"- {_link(name, rendered)}" for name in reference.workload_baseline
     )
+    if reference.workload_gated:
+        lines.extend(["", f"### {WORKLOAD_GATED_HEADING}", ""])
+        for item in reference.workload_gated:
+            charts_text = ", ".join(_link(name, rendered) for name in item.charts)
+            detail = f" ({_gated_detail_markdown(item.detail)})" if item.detail else ""
+            lines.append(f"- {item.name} -> {charts_text}{detail}")
     lines.extend(
         [
             "",
@@ -1018,6 +1040,11 @@ def render_text(reference: ChartReference, selected: Sequence[str] = ()) -> str:
         ]
     )
     lines.extend(f"  {name}" for name in reference.workload_baseline)
+    if reference.workload_gated:
+        lines.extend(["", WORKLOAD_GATED_HEADING, ""])
+        for item in reference.workload_gated:
+            detail = f" ({item.detail})" if item.detail else ""
+            lines.append(f"  {item.name} -> {', '.join(item.charts)}{detail}")
     lines.extend(
         [
             "",
@@ -1089,7 +1116,7 @@ def render_text(reference: ChartReference, selected: Sequence[str] = ()) -> str:
 
 def render_json(reference: ChartReference, selected: Sequence[str] = ()) -> str:
     charts = _selected_charts(reference, selected)
-    document = {
+    document: dict[str, Any] = {
         "view": "reference",
         "ref": reference.ref,
         "sha": reference.sha,
@@ -1150,6 +1177,11 @@ def render_json(reference: ChartReference, selected: Sequence[str] = ()) -> str:
         "library_count": reference.library_count,
         "footer": reference.footer,
     }
+    if reference.workload_gated:
+        document["workload"]["gated"] = [
+            {"application_set": item.name, "charts": list(item.charts), "conditions": item.detail}
+            for item in reference.workload_gated
+        ]
     return json.dumps(document, indent=2) + "\n"
 
 

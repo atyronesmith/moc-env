@@ -565,6 +565,8 @@ def _collect_chart_reference(
                 for generator in application_set.generator_entries
                 if generator.placement
                 == feature_charts.ALL_MANAGED_PLACEMENT
+                and generator.gate_path is None
+                and generator.cluster_gate_path is None
                 for chart in _application_set_charts(application_set, generator)
             }
         )
@@ -591,6 +593,8 @@ def _collect_chart_reference(
                     for application_set in application_sets
                     for generator in application_set.generator_entries
                     if generator.placement == placement_name
+                    and generator.gate_path is None
+                    and generator.cluster_gate_path is None
                     for chart in _application_set_charts(application_set, generator)
                 }
             )
@@ -601,6 +605,39 @@ def _collect_chart_reference(
             )
         )
     features.sort(key=lambda item: item.name)
+
+    workload_gated: list[chart_reference.ChartList] = []
+    for application_set in application_sets:
+        for generator in application_set.generator_entries:
+            # Cluster-creation sources are documented separately above; only
+            # placement-selected charts are installed on workload clusters.
+            if generator.placement is None or (
+                generator.gate_path is None and generator.cluster_gate_path is None
+            ):
+                continue
+            conditions: list[str] = []
+            if generator.gate_path is not None:
+                marker = feature_charts.gated_path_for_hub(generator.gate_path, "<hub>")
+                conditions.append(f"marker {marker}")
+            if generator.placement != feature_charts.ALL_MANAGED_PLACEMENT:
+                required_placement = placements_by_name.get(generator.placement)
+                feature_names = [
+                    key.split("/feature-", 1)[1]
+                    for key in sorted(required_placement.match_labels if required_placement else ())
+                    if "/feature-" in key
+                ]
+                required_feature = ", ".join(feature_names) or generator.placement.removesuffix("-clusters")
+                conditions.append(f"requires feature {required_feature}")
+            if generator.cluster_gate_path is not None:
+                path = feature_charts.resolve_value_file(
+                    generator.cluster_gate_path, "<hub>", "<cluster>", "<chart>"
+                )
+                conditions.append(f"requires {path or generator.cluster_gate_path}")
+            workload_gated.append(chart_reference.ChartList(
+                name=application_set.name,
+                charts=tuple(sorted(_application_set_charts(application_set, generator))),
+                detail="; ".join(conditions),
+            ))
 
     used_by: dict[str, list[str]] = {}
 
@@ -623,6 +660,11 @@ def _collect_chart_reference(
         "Workload cluster: Charts that create the cluster",
     )
     add_usage(baseline_charts, "Workload cluster: Baseline")
+    for gated in workload_gated:
+        add_usage(
+            gated.charts,
+            f"Workload cluster: {chart_reference.WORKLOAD_GATED_HEADING} ({gated.name})",
+        )
     for feature in features:
         add_usage(
             feature.charts, f"Workload cluster: Feature: {feature.name}"
@@ -657,6 +699,7 @@ def _collect_chart_reference(
         workload_creators=tuple(workload_creators),
         workload_baseline=baseline_charts,
         workload_features=tuple(features),
+        workload_gated=tuple(workload_gated),
         charts=chart_entries,
         undeployed_count=len(undeployed_charts),
         library_count=len(library_charts),
