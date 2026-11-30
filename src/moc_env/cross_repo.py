@@ -1673,7 +1673,8 @@ def cross_repository_checks(
 
     results: list[CheckResult] = [ _realm_check(client, environment.infra_cluster, "hub", progress) ]
     for workload in environment.workload_clusters or ():
-        results.append(_realm_check(client, workload, "workload", progress))
+        if not is_kubevirt_hosted(apps, environment.infra_cluster, workload):
+            results.append(_realm_check(client, workload, "workload", progress))
     hub_values = infra.hub_variables.values.value
     if not isinstance(hub_values, dict):
         hub_values = {}

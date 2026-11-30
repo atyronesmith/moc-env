@@ -60,7 +60,9 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
         ),
         not_verified=(
             "Does not verify the kubeconfig secret's existence or contents, "
-            "VM capacity, or live infrastructure cluster connectivity."
+            "VM capacity, or live infrastructure cluster connectivity. "
+            "The guest's storage and ingress are provided by the infrastructure "
+            "cluster and are not checked."
         ),
     ),
     "request.issue": CheckDescription(

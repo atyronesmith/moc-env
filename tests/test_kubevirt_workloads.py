@@ -31,7 +31,7 @@ from moc_env.observed import (
 from moc_env.registry import EnvironmentRegistry
 from moc_env.report import render_environment_list_text, render_markdown, render_text
 from moc_env.report_fields import failing_field_rows
-from moc_env.repositories import OAC_APPS_REPOSITORY, OAC_INFRA_REPOSITORY
+from moc_env.repositories import EVERPURE_REPOSITORY, OAC_APPS_REPOSITORY, OAC_INFRA_REPOSITORY
 
 ENVIRONMENT = "nebula"
 HUB = "nebula-infra"
@@ -248,6 +248,35 @@ class KubeVirtWorkloadTest(unittest.TestCase):
         self.assertEqual(check.state, "missing")
         self.assertEqual(check.severity, "blocking")
         self.assertEqual(check.reason, "The ingress pool address is absent from ingress.poolAddress.")
+
+    def test_kubevirt_without_realm_has_no_realm_check(self):
+        for realms_available in (False, True):
+            with self.subTest(realms_available=realms_available):
+                client = OfflineKubeVirtClient()
+                if realms_available:
+                    client.files[EVERPURE_REPOSITORY] = {
+                        "ansible/group_vars/all/realms.yaml": "realms: []\n",
+                    }
+                report = report_for(client, workload=GUEST)
+                self.assertFalse(any(
+                    check.id == "workload.pure_storage_realm"
+                    for check in report.checks
+                ))
+
+    def test_bare_metal_without_realm_is_still_blocking(self):
+        client = OfflineKubeVirtClient()
+        client.files[EVERPURE_REPOSITORY] = {
+            "ansible/group_vars/all/realms.yaml": "realms: []\n",
+        }
+        report = report_for(client, workload=INFRASTRUCTURE)
+        check = next(
+            check for check in report.checks
+            if check.id == "workload.pure_storage_realm"
+        )
+        self.assertEqual(check.cluster, INFRASTRUCTURE)
+        self.assertEqual(check.state, "missing")
+        self.assertEqual(check.severity, "blocking")
+        self.assertEqual(check.reason, f"No Pure storage realm named {INFRASTRUCTURE} was found.")
 
     def test_lowercase_type_and_name_without_environment_prefix(self):
         client = OfflineKubeVirtClient()

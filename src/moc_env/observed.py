@@ -35,6 +35,7 @@ BARE_METAL_WORKLOAD_CHECKS = frozenset({
     "workload.node_pool_hosts",
     "workload.gpu_without_hosts",
     "workload.ingress_address_network",
+    "workload.pure_storage_realm",
 })
 
 
