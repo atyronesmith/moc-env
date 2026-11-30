@@ -33,6 +33,14 @@ MOC_AWS_MAIN = "main.tf"
 MOC_AWS_CERT_MANAGER = "cert-manager-policies.tf"
 ANSIBLE_SWITCHES_VLANS = "group_vars/all/vlans.yaml"
 
+_NODE_POOL_UNKNOWN_EXPLANATION = (
+    f"No resource_class on these hosts in {OAC_INFRA_REPOSITORY}/{INVENTORY_PATH}, "
+    "and no documented class "
+    f"for them in {OAC_INFRA_REPOSITORY}/{HARDWARE_NETWORK_DOC_PATH}. "
+    "The hosts' actual resource-class labels are held in OpenStack "
+    "and are not recorded in the repositories."
+)
+
 ProgressCallback = Callable[[str, str, str, str], None]
 
 _HCL_MERGE_BLOCK = re.compile(
@@ -1155,6 +1163,9 @@ def _workload_value_checks(
             pools = values.get("nodePools")
             pool_results: list[dict[str, Any]] = []
             pool_errors: list[str] = []
+            unlabelled_host_names: list[str] = []
+            unclassified_host_names: list[str] = []
+            noted_unclassified_names: list[str] = []
             if pools is None:
                 pools = []
             elif not isinstance(pools, list):
@@ -1164,6 +1175,7 @@ def _workload_value_checks(
                 )
                 pools = []
 
+            aggregate_pools = len(pools) > 1
             for index, pool_item in enumerate(pools):
                 if not isinstance(pool_item, dict):
                     pool_errors.append(
@@ -1251,10 +1263,12 @@ def _workload_value_checks(
                         basis = "inventory"
                         matches = False
                         host_name = host.get("node_name") or host.get("name") or "unnamed host"
-                        notes.append(
-                            f"{host_name}: no resource_class in the inventory, so "
-                            "update-agents.yaml will not label it; see workload.agent_labels_inputs."
-                        )
+                        unlabelled_host_names.append(host_name)
+                        if not aggregate_pools:
+                            notes.append(
+                                f"{host_name}: no resource_class in the inventory, so "
+                                "update-agents.yaml will not label it; see workload.agent_labels_inputs."
+                            )
                     elif isinstance(documented_class, str) and documented_class:
                         basis = "documented class"
                         matches = all(
@@ -1271,6 +1285,7 @@ def _workload_value_checks(
                     if matches:
                         matching += 1
                         matching_bases.add(basis)
+                unclassified_host_names.extend(unclassified_names)
                 pool_state = (
                     "declared_in_main" if matching >= replicas
                     else "value_mismatch" if matching + unclassified < replicas
@@ -1303,8 +1318,10 @@ def _workload_value_checks(
                     else:
                         pool_result["reason"] += "."
                 if unclassified and pool_state == "declared_in_main":
+                    noted_unclassified_names.extend(unclassified_names)
+                    names = "" if aggregate_pools else f" ({', '.join(unclassified_names)})"
                     notes.append(
-                        f"{unclassified} unclassified hosts ({', '.join(unclassified_names)}); "
+                        f"{unclassified} unclassified hosts{names}; "
                         "enough confirmed matching hosts are already available."
                     )
                 if notes and pool_state == "value_mismatch":
@@ -1317,25 +1334,46 @@ def _workload_value_checks(
                     pool_result["reason"] = (
                         f"Pool {pool_name or index} requires resource class {required_class}: "
                         f"{count}{unclassified} hosts matched the cluster selector but could not "
-                        f"be classified. No resource_class on these hosts in "
-                        f"{OAC_INFRA_REPOSITORY}/{INVENTORY_PATH}, and no documented class "
-                        f"for them in {OAC_INFRA_REPOSITORY}/{HARDWARE_NETWORK_DOC_PATH}. "
-                        "The hosts' actual resource-class labels are held in OpenStack "
-                        "and are not recorded in the repositories."
+                        "be classified."
                     )
+                    if not aggregate_pools:
+                        pool_result["reason"] += " " + _NODE_POOL_UNKNOWN_EXPLANATION
                 pool_results.append(pool_result)
             unknown_reasons = [item["reason"] for item in pool_results if item["state"] == "unknown"]
             shortage_reasons = [
                 item["reason"] for item in pool_results if item["state"] == "value_mismatch"
             ]
+            shared_reasons: list[str] = []
+            unlabelled_host_names = list(dict.fromkeys(unlabelled_host_names))
+            unclassified_host_names = list(dict.fromkeys(unclassified_host_names))
+            if aggregate_pools:
+                if unlabelled_host_names:
+                    pronoun = "it" if len(unlabelled_host_names) == 1 else "them"
+                    shared_reasons.append(
+                        f"{', '.join(unlabelled_host_names)}: no resource_class in the inventory, so "
+                        f"update-agents.yaml will not label {pronoun}; see workload.agent_labels_inputs."
+                    )
+                if unknown_reasons:
+                    shared_reasons.append(_NODE_POOL_UNKNOWN_EXPLANATION)
+                if noted_unclassified_names:
+                    shared_reasons.append(
+                        "Unclassified hosts: " + ", ".join(dict.fromkeys(noted_unclassified_names)) + "."
+                    )
+            pool_evidence = {
+                "unlabelled_hosts": unlabelled_host_names,
+                "unclassified_hosts": unclassified_host_names,
+                "shared_reasons": shared_reasons,
+            }
             shortages = bool(shortage_reasons)
             if not pool_errors and not shortages and not unknown_reasons:
-                results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "declared_in_main", "info", pools, pool_results, "Every node pool has enough matching inventory hosts."))
+                reason = " ".join(["Every node pool has enough matching inventory hosts.", *shared_reasons])
+                results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "declared_in_main", "info", pools, pool_results, reason, evidence=pool_evidence))
             elif not pool_errors and not shortages:
                 results.append(_result(
                     "workload.node_pool_hosts", "workload", workload, OAC_INFRA_REPOSITORY,
                     INVENTORY_PATH, "unknown", "advisory", pools, pool_results,
-                    " ".join(unknown_reasons),
+                    " ".join([*unknown_reasons, *shared_reasons]),
+                    evidence=pool_evidence,
                     next_action="Verify the hosts' actual resource-class labels in OpenStack.",
                 ))
             else:
@@ -1346,7 +1384,9 @@ def _workload_value_checks(
                     reason += " " + " ".join(shortage_reasons)
                 if unknown_reasons:
                     reason += " " + " ".join(unknown_reasons)
-                results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "value_mismatch", "blocking", pools, pool_results, reason))
+                if shared_reasons:
+                    reason += " " + " ".join(shared_reasons)
+                results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "value_mismatch", "blocking", pools, pool_results, reason, evidence=pool_evidence))
 
             gpu_enabled = str(_nested(values, ("clusterLabels", "massopen.cloud/feature-gpu"))).lower() == "true"
             gpu_hosts = [

@@ -741,7 +741,7 @@ def _unknown_headline(checks: list[dict[str, Any]]) -> str:
 
 
 def _node_pool_unknown_lines(checks: list[dict[str, Any]]) -> list[str]:
-    """Keep missing classification evidence next to every UNKNOWN summary."""
+    """Summarize unknown pools once per check, with shared evidence once."""
 
     lines: list[str] = []
     for check in checks:
@@ -751,9 +751,12 @@ def _node_pool_unknown_lines(checks: list[dict[str, Any]]) -> list[str]:
             pool["reason"] for pool in check.get("actual") or []
             if pool.get("state") == "unknown" and pool.get("reason")
         ]
-        if not reasons and check.get("state") == "unknown":
+        if reasons:
+            reasons.extend((check.get("evidence") or {}).get("shared_reasons") or [])
+        elif check.get("state") == "unknown":
             reasons = [check["reason"]]
-        lines.extend(f"UNKNOWN: {reason}" for reason in reasons)
+        if reasons:
+            lines.append("UNKNOWN: " + " ".join(reasons))
     return lines
 
 
@@ -972,10 +975,15 @@ def _action_evidence(check: dict[str, Any], report: dict[str, Any]) -> str:
     if check.get("id") == "workload.kubevirt_infrastructure_cluster":
         return check["reason"]
     if check.get("id") == "workload.node_pool_hosts":
-        return " ".join(
-            pool["reason"] for pool in check.get("actual") or []
-            if pool.get("state") == "value_mismatch" and pool.get("reason")
-        ) or check["reason"]
+        pools = check.get("actual") or []
+        states = {"value_mismatch", "unknown"} if len(pools) > 1 else {"value_mismatch"}
+        reasons = [
+            pool["reason"] for pool in pools
+            if pool.get("state") in states and pool.get("reason")
+        ]
+        if reasons:
+            reasons.extend((check.get("evidence") or {}).get("shared_reasons") or [])
+        return " ".join(reasons) or check["reason"]
     rows = failing_field_rows(check)
     if check.get("id") in {"workload.api_address_network", "workload.ingress_address_network"}:
         return " ".join(f"{name} is {plain(observed)}; it must be {plain(expected)}." for name, expected, observed in rows)
@@ -1305,6 +1313,8 @@ def _rendered_field_rows(
     """Present requirements and findings without changing shared check evidence."""
 
     if check.get("id") == "workload.node_pool_hosts":
+        # Multi-pool reasons/notes are pool-specific. Shared evidence is already
+        # printed once in the check reason above the table.
         pool_rows = field_rows(check)
         pools = [pool for pool in check.get("actual") or [] if isinstance(pool, dict)]
         for row, pool in zip(pool_rows, pools):

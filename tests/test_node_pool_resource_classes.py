@@ -11,6 +11,7 @@ from moc_env.cross_repo import _workload_value_checks
 from moc_env.model import Environment, StatusReport
 from moc_env.observed import parse_hardware_resource_classes
 from moc_env.phases import annotate_and_sort_checks
+from moc_env.report import _action_evidence, _node_pool_unknown_lines, _rendered_field_rows
 from moc_env.report import render_markdown, render_text
 
 
@@ -78,6 +79,116 @@ def rendered_report(check):
 
 
 class NodePoolResourceClassTest(unittest.TestCase):
+    def test_two_pools_name_unlabelled_bmc_hosts_once_per_check(self):
+        names = [f"aurora-bmc-{index}" for index in range(3)]
+        check = capacity_check(
+            [host(name, bm_management="bmc") for name in names],
+            pools=[
+                pool(name="aurora-compute", required="aurora-compute"),
+                pool(name="aurora-accelerators", required="aurora-accelerator"),
+            ],
+        )
+        self.assertEqual((check.state, check.severity), ("value_mismatch", "blocking"))
+        self.assertEqual(check.reason.count("will not label them"), 1)
+        for name in names:
+            self.assertEqual(check.reason.count(name), 1)
+        data = check.to_dict()
+        self.assertEqual(data["evidence"]["unlabelled_hosts"], names)
+        self.assertEqual(data["evidence"]["unclassified_hosts"], [])
+        action = _action_evidence(data, {})
+        self.assertEqual(action.count("will not label them"), 1)
+        self.assertTrue(all(action.count(name) == 1 for name in names))
+        rows = _rendered_field_rows(data)
+        self.assertTrue(all("will not label" not in row[2] for row in rows))
+        self.assertTrue(all("confirmed matching hosts" in row[2] for row in rows))
+
+    def test_two_unknown_pools_share_one_explanation_and_host_list(self):
+        names = ["aurora-node-1", "aurora-node-2"]
+        pools = [
+            pool(name="aurora-compute", required="aurora-compute-class"),
+            pool(name="aurora-accelerators", required="aurora-accelerator-class"),
+        ]
+        check = capacity_check([host(name) for name in names], pools=pools)
+        self.assertEqual((check.state, check.severity), ("unknown", "advisory"))
+        self.assertEqual(check.reason.count("not recorded in the repositories"), 1)
+        for item in pools:
+            self.assertIn(item["name"], check.reason)
+            self.assertIn(item["agentLabelSelector"]["openstack/resource-class"], check.reason)
+        data = check.to_dict()
+        self.assertEqual(data["evidence"]["unlabelled_hosts"], [])
+        self.assertEqual(data["evidence"]["unclassified_hosts"], names)
+        lines = _node_pool_unknown_lines([data])
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0].count("not recorded in the repositories"), 1)
+        self.assertEqual(_action_evidence(data, {}).count("not recorded in the repositories"), 1)
+        self.assertTrue(all(
+            "not recorded in the repositories" not in row[2]
+            for row in _rendered_field_rows(data)
+        ))
+        for output in rendered_report(check):
+            self.assertIn("not recorded in the repositories", output)
+
+    def test_unknown_summary_line_count_does_not_grow_with_pool_count(self):
+        counts = []
+        for pool_count in (1, 3):
+            check = capacity_check(
+                [host()],
+                pools=[
+                    pool(name=f"aurora-pool-{index}", required=f"aurora-class-{index}")
+                    for index in range(pool_count)
+                ],
+            )
+            output = rendered_report(check)[0]
+            counts.append(sum(line.startswith("UNKNOWN: Pool") for line in output.splitlines()))
+        self.assertGreater(counts[0], 0)
+        self.assertEqual(counts[0], counts[1])
+
+    def test_two_pools_keep_singular_unlabelled_host_wording(self):
+        check = capacity_check(
+            [host("aurora-bmc-1", bm_management="bmc")],
+            pools=[pool(name=f"aurora-pool-{index}") for index in range(2)],
+        )
+        self.assertEqual(check.reason.count(
+            "aurora-bmc-1: no resource_class in the inventory, so "
+            "update-agents.yaml will not label it; see workload.agent_labels_inputs."
+        ), 1)
+
+    def test_mixed_pools_keep_verdicts_and_shared_evidence_separate(self):
+        check = capacity_check(
+            [host("aurora-bmc-1", bm_management="bmc"), host("aurora-openstack-1")],
+            pools=[pool(name="aurora-unknown"), pool(name="aurora-short", replicas=3)],
+        )
+        self.assertEqual((check.state, check.severity), ("value_mismatch", "blocking"))
+        self.assertEqual([item["state"] for item in check.actual], ["unknown", "value_mismatch"])
+        self.assertEqual(check.reason.count("aurora-bmc-1"), 1)
+        self.assertEqual(check.reason.count("not recorded in the repositories"), 1)
+        action = _action_evidence(check.to_dict(), {})
+        self.assertIn("aurora-unknown", action)
+        self.assertIn("aurora-short", action)
+        self.assertEqual(action.count("aurora-bmc-1"), 1)
+        self.assertEqual(action.count("not recorded in the repositories"), 1)
+
+    def test_passing_pools_name_unclassified_candidates_once(self):
+        check = capacity_check(
+            [host(resource_class=REQUIRED), host("aurora-unclassified-1")],
+            pools=[pool(name=f"aurora-pool-{index}") for index in range(2)],
+        )
+        self.assertEqual((check.state, check.severity), ("declared_in_main", "info"))
+        self.assertEqual(check.reason.count("aurora-unclassified-1"), 1)
+        self.assertEqual(check.evidence["unclassified_hosts"], ["aurora-unclassified-1"])
+        self.assertTrue(all(
+            "aurora-unclassified-1" not in " ".join(item.get("notes", []))
+            for item in check.actual
+        ))
+
+    def test_single_malformed_unknown_pool_keeps_action_reason(self):
+        invalid = pool(name="aurora-invalid", required="aurora-class")
+        invalid["agentLabelSelector"]["aurora-invalid-selector"] = 7
+        check = capacity_check([host()], pools=[invalid])
+        self.assertEqual((check.state, check.severity), ("value_mismatch", "blocking"))
+        self.assertIn("Malformed nodePools configuration", check.reason)
+        self.assertEqual(_action_evidence(check.to_dict(), {}), check.reason)
+
     def assert_unknown_output(self, check, unclassified):
         self.assertEqual(check.state, "unknown")
         self.assertNotEqual(check.severity, "blocking")
