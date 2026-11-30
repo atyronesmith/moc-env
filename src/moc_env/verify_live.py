@@ -16,7 +16,7 @@ import yaml
 from . import feature_charts
 from .charts import ChartInventoryError, collect_chart_inventory
 from .github import GitHubClient
-from .observed import find_cluster_group, flatten_host
+from .observed import find_cluster_hosts
 from .report import _markdown_table, render_json
 
 APPS = "CCI-MOC/oac-apps"
@@ -303,10 +303,9 @@ def verify_live(client: GitHubClient, environment: str, workload: str, directory
 
     emit("section", section="Nodes")
     hosts_text = client.get_file(INFRA, "infra/inventory/00hosts.yaml")
-    group = find_cluster_group(yaml.safe_load(hosts_text), workload)
-    if group is None:
+    hosts = find_cluster_hosts(yaml.safe_load(hosts_text), workload)
+    if hosts is None:
         raise ValueError(f"no inventory cluster group for {workload}")
-    hosts = flatten_host(group)
     nodes, node_error = snapshot.read("nodes")
     declared_nodes = {host["node_name"].casefold(): host for host in hosts if host.get("node_name")}
     live_nodes = {obj["metadata"]["name"].casefold(): obj["metadata"]["name"] for obj in nodes or []}

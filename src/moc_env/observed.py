@@ -84,11 +84,33 @@ def flatten_host(
 def find_cluster_group(node: Any, cluster: str) -> dict[str, Any] | None:
     """Find an inventory group whose vars.cluster matches ``cluster``."""
 
+    found = _find_cluster_group_with_vars(node, cluster, {})
+    return found[0] if found is not None else None
+
+
+def find_cluster_hosts(node: Any, cluster: str) -> list[dict[str, Any]] | None:
+    """Return cluster hosts with ancestor vars, or None if no group exists."""
+
+    found = _find_cluster_group_with_vars(node, cluster, {})
+    if found is None:
+        return None
+    group, inherited = found
+    return flatten_host(group, inherited)
+
+
+def _find_cluster_group_with_vars(
+    node: Any, cluster: str, inherited: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Find the first matching group and the variables inherited on its path."""
+
     if not isinstance(node, dict):
         return None
     variables = node.get("vars")
     if isinstance(variables, dict) and variables.get("cluster") == cluster:
-        return node
+        return node, inherited
+    values = dict(inherited)
+    if isinstance(variables, dict):
+        values.update(variables)
     children = node.get("children", {})
     child_nodes = children.values() if isinstance(children, dict) else []
     child_nodes = [
@@ -100,7 +122,7 @@ def find_cluster_group(node: Any, cluster: str) -> dict[str, Any] | None:
         ),
     ]
     for child in child_nodes:
-        found = find_cluster_group(child, cluster)
+        found = _find_cluster_group_with_vars(child, cluster, values)
         if found is not None:
             return found
     return None
@@ -533,8 +555,7 @@ def read_infra_observation(
         workload_clusters = environment.workload_clusters
     cluster_observations: dict[str, ClusterInventoryObservation] = {}
     for cluster in (environment.infra_cluster, *workload_clusters):
-        group = find_cluster_group(inventory_root, cluster)
-        hosts = flatten_host(group) if group else []
+        hosts = find_cluster_hosts(inventory_root, cluster)
         cluster_observations[cluster] = ClusterInventoryObservation(
             cluster=SourceValue(
                 cluster,
@@ -543,12 +564,12 @@ def read_infra_observation(
                 confidence="inferred",
             ),
             group_found=SourceValue(
-                group is not None,
+                hosts is not None,
                 OAC_INFRA_REPOSITORY,
                 INVENTORY_PATH,
             ),
             hosts=SourceValue(
-                tuple(hosts),
+                tuple(hosts or []),
                 OAC_INFRA_REPOSITORY,
                 INVENTORY_PATH,
             ),
