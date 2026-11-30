@@ -209,6 +209,7 @@ NOT_CHECKED: tuple[NotChecked, ...] = (
 )
 
 CHECK_PHASES: dict[str, CheckPhase] = {
+    "workload.kubevirt_infrastructure_cluster": CheckPhase(1, "Host inventory entry"),
     "request.issue": CheckPhase(0, "Environment request"),
     "hub.inventory": CheckPhase(
         1, "Host inventory entry"

@@ -969,6 +969,8 @@ def _action_evidence(check: dict[str, Any], report: dict[str, Any]) -> str:
         current = report.get("environment", {}).get("workload_clusters") or []
         clusters = sorted({cluster for uses in duplicates.values() for cluster, _ in uses if cluster not in current})
         return f"{addresses} are also used by {', '.join(clusters)}; expected addresses unique to this cluster."
+    if check.get("id") == "workload.kubevirt_infrastructure_cluster":
+        return check["reason"]
     if check.get("id") == "workload.node_pool_hosts":
         return " ".join(
             pool["reason"] for pool in check.get("actual") or []
@@ -1080,7 +1082,17 @@ def _workload_phase_rows(report: dict[str, Any]) -> list[tuple[int, str]]:
     return sorted((phase["phase"], phase["title"]) for phase in definitions)
 
 
-def _phase_cell(checks: list[dict[str, Any]]) -> str:
+def _phase_cell(
+    checks: list[dict[str, Any]],
+    *,
+    scope_checks: list[dict[str, Any]] | None = None,
+    phase: int | None = None,
+) -> str:
+    if phase in {2, 3, 4, 5} and any(
+        check.get("id") == "workload.kubevirt_infrastructure_cluster"
+        for check in scope_checks or []
+    ):
+        return "not applicable"
     if not checks:
         return "verify by hand"
     pass_states = {"declared_in_main", "requested", "pr_merged"}
@@ -1546,6 +1558,12 @@ def render_text(
     pull_status = _pull_status_line(report)
     if pull_status:
         lines.append(pull_status)
+    for check in checks:
+        if (
+            check.get("id") == "workload.kubevirt_infrastructure_cluster"
+            and check.get("state") == "declared_in_main"
+        ):
+            lines.append(check["reason"])
     lines.append("")
 
     def phase_table(title: str, phase_rows: list[tuple[int, str]], columns: list[tuple[str, list[dict[str, Any]]]]) -> None:
@@ -1557,7 +1575,11 @@ def render_text(
         cell_width = max(
             [len(header) for header, _ in columns]
             + [
-                len(_phase_cell([check for check in scope_checks if check.get("phase") == phase])) + 7
+                len(_phase_cell(
+                    [check for check in scope_checks if check.get("phase") == phase],
+                    scope_checks=scope_checks,
+                    phase=phase,
+                )) + 7
                 for _header, scope_checks in columns
                 for phase, _title in phase_rows
             ]
@@ -1568,7 +1590,7 @@ def render_text(
             cells = []
             for _header, scope_checks in columns:
                 phase_checks = [check for check in scope_checks if check.get("phase") == phase]
-                cell = _phase_cell(phase_checks)
+                cell = _phase_cell(phase_checks, scope_checks=scope_checks, phase=phase)
                 if phase_checks:
                     word, detail = cell.split(" ", 1)
                     cell = f"{word:<7} {detail}"
@@ -2037,6 +2059,8 @@ def _markdown_phase_table(report: dict[str, Any]) -> list[str]:
                         if check.get("phase") == phase
                         and not check.get("deferred")
                     ],
+                    scope_checks=scope_checks,
+                    phase=phase,
                 )
                 for _header, scope_checks in columns
             ]
@@ -2629,6 +2653,7 @@ def render_environment_list_text(environments: list[dict[str, Any]]) -> str:
             f"{environment['cluster']:<30} "
             f"{environment['type']:<10} "
             f"{environment['status_command']}"
+            + (f" ({environment['note']})" if environment.get("note") else "")
         )
 
     lines.extend(
@@ -2639,6 +2664,7 @@ def render_environment_list_text(environments: list[dict[str, Any]]) -> str:
             "Sources:",
             "  Hub clusters: CCI-MOC/oac-infra/hub-images/inventory.yml",
             "  Workload clusters: CCI-MOC/oac-infra/infra/inventory/00hosts.yaml",
+            "                    CCI-MOC/oac-apps/hosted-clusters/<hub>/<name>/values.yaml",
         ]
     )
     return "\n".join(lines).rstrip() + "\n"

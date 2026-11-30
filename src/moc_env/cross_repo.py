@@ -14,7 +14,9 @@ import yaml
 from .github import GitHubClient, GitHubError, github_url
 from .model import CheckResult, Environment
 from .observed import (
-    AppsObservation, HARDWARE_NETWORK_DOC_PATH, INVENTORY_PATH, InfraObservation,
+    AppsObservation, BARE_METAL_WORKLOAD_CHECKS, HARDWARE_NETWORK_DOC_PATH,
+    INVENTORY_PATH, InfraObservation,
+    is_kubevirt_hosted,
 )
 from . import feature_charts
 from .repositories import (
@@ -1081,6 +1083,8 @@ def _workload_value_checks(
                     "workload.dns_base_domain", "workload.node_pool_hosts",
                     "workload.gpu_without_hosts",
                 )
+                if check_id not in BARE_METAL_WORKLOAD_CHECKS
+                or not is_kubevirt_hosted(apps, environment.infra_cluster, workload)
             ])
             continue
 
@@ -1144,227 +1148,228 @@ def _workload_value_checks(
         else:
             results.append(_result("workload.dns_base_domain", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_domains, hostnames, "Some DNS record hostnames do not use the hub hosted-cluster domains.", {"hostnames": invalid}))
 
-        cluster_observation = infra.clusters.get(workload)
-        hosts = cluster_observation.hosts.value if cluster_observation else []
-        pools = values.get("nodePools")
-        pool_results: list[dict[str, Any]] = []
-        pool_errors: list[str] = []
-        if pools is None:
-            pools = []
-        elif not isinstance(pools, list):
-            pool_errors.append(
-                "nodePools must be a list of pool mappings; "
-                f"got {type(pools).__name__}."
-            )
-            pools = []
+        if not is_kubevirt_hosted(apps, environment.infra_cluster, workload):
+            cluster_observation = infra.clusters.get(workload)
+            hosts = cluster_observation.hosts.value if cluster_observation else []
+            pools = values.get("nodePools")
+            pool_results: list[dict[str, Any]] = []
+            pool_errors: list[str] = []
+            if pools is None:
+                pools = []
+            elif not isinstance(pools, list):
+                pool_errors.append(
+                    "nodePools must be a list of pool mappings; "
+                    f"got {type(pools).__name__}."
+                )
+                pools = []
 
-        for index, pool_item in enumerate(pools):
-            if not isinstance(pool_item, dict):
-                pool_errors.append(
-                    f"nodePools[{index}] must be a mapping; "
-                    f"got {type(pool_item).__name__}."
-                )
-                continue
-            raw_name = pool_item.get("name")
-            pool_name = raw_name
-            if raw_name is not None and not isinstance(raw_name, str):
-                pool_errors.append(
-                    f"nodePools[{index}].name must be a string when provided; "
-                    f"got {type(raw_name).__name__}."
-                )
-                pool_name = repr(raw_name)
-            selector = pool_item.get("agentLabelSelector", {})
-            if selector is None:
-                selector = {}
-            if not isinstance(selector, dict):
-                pool_errors.append(
-                    f"nodePools[{index}].agentLabelSelector must be a mapping."
-                )
-                selector = {}
-            invalid_selector_keys = [
-                key for key, value in selector.items()
-                if not isinstance(key, str) or not isinstance(value, str)
-            ]
-            if invalid_selector_keys:
-                pool_errors.append(
-                    f"nodePools[{index}].agentLabelSelector values must be strings; "
-                    f"invalid keys: {', '.join(map(str, invalid_selector_keys))}."
-                )
-            raw_replicas = pool_item.get("replicas", 0)
-            replicas: int | None
-            if isinstance(raw_replicas, bool):
-                replicas = None
-            elif isinstance(raw_replicas, int):
-                replicas = raw_replicas if raw_replicas >= 0 else None
-            elif isinstance(raw_replicas, str) and re.fullmatch(r"[0-9]+", raw_replicas.strip()):
-                try:
-                    replicas = int(raw_replicas.strip())
-                except ValueError:
-                    replicas = None
-            else:
-                replicas = None
-            if replicas is None:
-                pool_errors.append(
-                    f"nodePools[{index}].replicas must be a non-negative integer; "
-                    f"got {raw_replicas!r}."
-                )
-                replicas = 0
-            documented = infra.hardware_resource_classes.value
-
-            resource_keys = {"resource_class", "openstack/resource-class"}
-            required_classes = [
-                value for key, value in selector.items()
-                if key in resource_keys and isinstance(value, str)
-            ]
-            candidates = [
-                host for host in hosts
-                if all(
-                    host.get("cluster" if key == "massopen.cloud/cluster" else key) == value
-                    for key, value in selector.items()
-                    if key not in resource_keys and isinstance(value, str)
-                )
-            ]
-            matching = 0
-            unclassified = 0
-            unclassified_names: list[str] = []
-            notes: list[str] = []
-            bases: set[str] = set()
-            matching_bases: set[str] = set()
-            for host in candidates:
-                inventory_class = host.get("resource_class")
-                documented_class = documented.get(host.get("node_name"))
-                if not required_classes:
-                    basis = "inventory"
-                    matches = True
-                elif inventory_class is not None:
-                    # Explicit inventory data is authoritative, even when the
-                    # documentation would otherwise match the selector.
-                    basis = "inventory"
-                    matches = all(inventory_class == value for value in required_classes)
-                elif host.get("bm_management") != "openstack":
-                    basis = "inventory"
-                    matches = False
-                    host_name = host.get("node_name") or host.get("name") or "unnamed host"
-                    notes.append(
-                        f"{host_name}: no resource_class in the inventory, so "
-                        "update-agents.yaml will not label it; see workload.agent_labels_inputs."
-                    )
-                elif isinstance(documented_class, str) and documented_class:
-                    basis = "documented class"
-                    matches = all(
-                        value == documented_class or value.endswith("-" + documented_class)
-                        for value in required_classes
-                    )
-                else:
-                    unclassified += 1
-                    unclassified_names.append(
-                        host.get("node_name") or host.get("name") or "unnamed host"
+            for index, pool_item in enumerate(pools):
+                if not isinstance(pool_item, dict):
+                    pool_errors.append(
+                        f"nodePools[{index}] must be a mapping; "
+                        f"got {type(pool_item).__name__}."
                     )
                     continue
-                bases.add(basis)
-                if matches:
-                    matching += 1
-                    matching_bases.add(basis)
-            pool_state = (
-                "declared_in_main" if matching >= replicas
-                else "value_mismatch" if matching + unclassified < replicas
-                else "unknown"
-            )
-            pool_result: dict[str, Any] = {
-                "name": pool_name,
-                "replicas": replicas,
-                "matching_hosts": matching if bases or pool_state != "unknown" else None,
-                "classified_hosts": len(candidates) - unclassified,
-                "unclassified_hosts": unclassified,
-                "basis": ", ".join(sorted(matching_bases or bases)) or (
-                    None if unclassified else "inventory"
-                ),
-                "state": pool_state,
-            }
-            if required_classes:
-                pool_result["required_class"] = ", ".join(required_classes)
-            if pool_state == "value_mismatch":
-                pool_result["reason"] = (
-                    f"Pool {pool_name or index} requires {replicas} "
-                    f"{'host' if replicas == 1 else 'hosts'}: "
-                    f"{matching} confirmed matching {'host' if matching == 1 else 'hosts'}"
-                )
-                if unclassified:
-                    pool_result["reason"] += (
-                        f"; {unclassified} unclassified {'host' if unclassified == 1 else 'hosts'}. "
-                        "The pool is short even if every unclassified host matched."
+                raw_name = pool_item.get("name")
+                pool_name = raw_name
+                if raw_name is not None and not isinstance(raw_name, str):
+                    pool_errors.append(
+                        f"nodePools[{index}].name must be a string when provided; "
+                        f"got {type(raw_name).__name__}."
                     )
+                    pool_name = repr(raw_name)
+                selector = pool_item.get("agentLabelSelector", {})
+                if selector is None:
+                    selector = {}
+                if not isinstance(selector, dict):
+                    pool_errors.append(
+                        f"nodePools[{index}].agentLabelSelector must be a mapping."
+                    )
+                    selector = {}
+                invalid_selector_keys = [
+                    key for key, value in selector.items()
+                    if not isinstance(key, str) or not isinstance(value, str)
+                ]
+                if invalid_selector_keys:
+                    pool_errors.append(
+                        f"nodePools[{index}].agentLabelSelector values must be strings; "
+                        f"invalid keys: {', '.join(map(str, invalid_selector_keys))}."
+                    )
+                raw_replicas = pool_item.get("replicas", 0)
+                replicas: int | None
+                if isinstance(raw_replicas, bool):
+                    replicas = None
+                elif isinstance(raw_replicas, int):
+                    replicas = raw_replicas if raw_replicas >= 0 else None
+                elif isinstance(raw_replicas, str) and re.fullmatch(r"[0-9]+", raw_replicas.strip()):
+                    try:
+                        replicas = int(raw_replicas.strip())
+                    except ValueError:
+                        replicas = None
                 else:
-                    pool_result["reason"] += "."
-            if unclassified and pool_state == "declared_in_main":
-                notes.append(
-                    f"{unclassified} unclassified hosts ({', '.join(unclassified_names)}); "
-                    "enough confirmed matching hosts are already available."
-                )
-            if notes and pool_state == "value_mismatch":
-                pool_result["reason"] += " " + " ".join(notes)
-            elif notes:
-                pool_result["notes"] = notes
-            if pool_state == "unknown":
-                required_class = ", ".join(required_classes)
-                count = f"{matching} confirmed matching hosts; " if bases else ""
-                pool_result["reason"] = (
-                    f"Pool {pool_name or index} requires resource class {required_class}: "
-                    f"{count}{unclassified} hosts matched the cluster selector but could not "
-                    f"be classified. No resource_class on these hosts in "
-                    f"{OAC_INFRA_REPOSITORY}/{INVENTORY_PATH}, and no documented class "
-                    f"for them in {OAC_INFRA_REPOSITORY}/{HARDWARE_NETWORK_DOC_PATH}. "
-                    "The hosts' actual resource-class labels are held in OpenStack "
-                    "and are not recorded in the repositories."
-                )
-            pool_results.append(pool_result)
-        unknown_reasons = [item["reason"] for item in pool_results if item["state"] == "unknown"]
-        shortage_reasons = [
-            item["reason"] for item in pool_results if item["state"] == "value_mismatch"
-        ]
-        shortages = bool(shortage_reasons)
-        if not pool_errors and not shortages and not unknown_reasons:
-            results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "declared_in_main", "info", pools, pool_results, "Every node pool has enough matching inventory hosts."))
-        elif not pool_errors and not shortages:
-            results.append(_result(
-                "workload.node_pool_hosts", "workload", workload, OAC_INFRA_REPOSITORY,
-                INVENTORY_PATH, "unknown", "advisory", pools, pool_results,
-                " ".join(unknown_reasons),
-                next_action="Verify the hosts' actual resource-class labels in OpenStack.",
-            ))
-        else:
-            reason = "At least one node pool lacks matching inventory hosts."
-            if pool_errors:
-                reason = "Malformed nodePools configuration: " + " ".join(pool_errors)
-            if shortage_reasons:
-                reason += " " + " ".join(shortage_reasons)
-            if unknown_reasons:
-                reason += " " + " ".join(unknown_reasons)
-            results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "value_mismatch", "blocking", pools, pool_results, reason))
+                    replicas = None
+                if replicas is None:
+                    pool_errors.append(
+                        f"nodePools[{index}].replicas must be a non-negative integer; "
+                        f"got {raw_replicas!r}."
+                    )
+                    replicas = 0
+                documented = infra.hardware_resource_classes.value
 
-        gpu_enabled = str(_nested(values, ("clusterLabels", "massopen.cloud/feature-gpu"))).lower() == "true"
-        gpu_hosts = [
-            host
-            for host in hosts
-            if host.get("gpu") is True
-            or any(
-                re.search(r"(?:^|[-_])(?:gpu|a100|h100)(?:[-_]|\d|$)", str(value).lower())
-                for value in (
-                    host.get("resource_class"),
-                    host.get("flavor"),
-                    infra.hardware_resource_classes.value.get(host.get("node_name")),
+                resource_keys = {"resource_class", "openstack/resource-class"}
+                required_classes = [
+                    value for key, value in selector.items()
+                    if key in resource_keys and isinstance(value, str)
+                ]
+                candidates = [
+                    host for host in hosts
+                    if all(
+                        host.get("cluster" if key == "massopen.cloud/cluster" else key) == value
+                        for key, value in selector.items()
+                        if key not in resource_keys and isinstance(value, str)
+                    )
+                ]
+                matching = 0
+                unclassified = 0
+                unclassified_names: list[str] = []
+                notes: list[str] = []
+                bases: set[str] = set()
+                matching_bases: set[str] = set()
+                for host in candidates:
+                    inventory_class = host.get("resource_class")
+                    documented_class = documented.get(host.get("node_name"))
+                    if not required_classes:
+                        basis = "inventory"
+                        matches = True
+                    elif inventory_class is not None:
+                        # Explicit inventory data is authoritative, even when the
+                        # documentation would otherwise match the selector.
+                        basis = "inventory"
+                        matches = all(inventory_class == value for value in required_classes)
+                    elif host.get("bm_management") != "openstack":
+                        basis = "inventory"
+                        matches = False
+                        host_name = host.get("node_name") or host.get("name") or "unnamed host"
+                        notes.append(
+                            f"{host_name}: no resource_class in the inventory, so "
+                            "update-agents.yaml will not label it; see workload.agent_labels_inputs."
+                        )
+                    elif isinstance(documented_class, str) and documented_class:
+                        basis = "documented class"
+                        matches = all(
+                            value == documented_class or value.endswith("-" + documented_class)
+                            for value in required_classes
+                        )
+                    else:
+                        unclassified += 1
+                        unclassified_names.append(
+                            host.get("node_name") or host.get("name") or "unnamed host"
+                        )
+                        continue
+                    bases.add(basis)
+                    if matches:
+                        matching += 1
+                        matching_bases.add(basis)
+                pool_state = (
+                    "declared_in_main" if matching >= replicas
+                    else "value_mismatch" if matching + unclassified < replicas
+                    else "unknown"
                 )
-            )
-        ]
-        gpu_observed = {
-            "clusterLabels.massopen.cloud/feature-gpu": str(gpu_enabled).lower(),
-            "gpu_host_count": len(gpu_hosts),
-        }
-        gpu_evidence = {"gpu_hosts": [host.get("name") for host in gpu_hosts]}
-        if not gpu_enabled or gpu_hosts:
-            results.append(_result("workload.gpu_without_hosts", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "GPU configuration is consistent with the inventory.", evidence=gpu_evidence))
-        else:
-            results.append(_result("workload.gpu_without_hosts", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "advisory", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "clusterLabels.massopen.cloud/feature-gpu is true, but no GPU hosts were found in the inventory.", evidence=gpu_evidence))
+                pool_result: dict[str, Any] = {
+                    "name": pool_name,
+                    "replicas": replicas,
+                    "matching_hosts": matching if bases or pool_state != "unknown" else None,
+                    "classified_hosts": len(candidates) - unclassified,
+                    "unclassified_hosts": unclassified,
+                    "basis": ", ".join(sorted(matching_bases or bases)) or (
+                        None if unclassified else "inventory"
+                    ),
+                    "state": pool_state,
+                }
+                if required_classes:
+                    pool_result["required_class"] = ", ".join(required_classes)
+                if pool_state == "value_mismatch":
+                    pool_result["reason"] = (
+                        f"Pool {pool_name or index} requires {replicas} "
+                        f"{'host' if replicas == 1 else 'hosts'}: "
+                        f"{matching} confirmed matching {'host' if matching == 1 else 'hosts'}"
+                    )
+                    if unclassified:
+                        pool_result["reason"] += (
+                            f"; {unclassified} unclassified {'host' if unclassified == 1 else 'hosts'}. "
+                            "The pool is short even if every unclassified host matched."
+                        )
+                    else:
+                        pool_result["reason"] += "."
+                if unclassified and pool_state == "declared_in_main":
+                    notes.append(
+                        f"{unclassified} unclassified hosts ({', '.join(unclassified_names)}); "
+                        "enough confirmed matching hosts are already available."
+                    )
+                if notes and pool_state == "value_mismatch":
+                    pool_result["reason"] += " " + " ".join(notes)
+                elif notes:
+                    pool_result["notes"] = notes
+                if pool_state == "unknown":
+                    required_class = ", ".join(required_classes)
+                    count = f"{matching} confirmed matching hosts; " if bases else ""
+                    pool_result["reason"] = (
+                        f"Pool {pool_name or index} requires resource class {required_class}: "
+                        f"{count}{unclassified} hosts matched the cluster selector but could not "
+                        f"be classified. No resource_class on these hosts in "
+                        f"{OAC_INFRA_REPOSITORY}/{INVENTORY_PATH}, and no documented class "
+                        f"for them in {OAC_INFRA_REPOSITORY}/{HARDWARE_NETWORK_DOC_PATH}. "
+                        "The hosts' actual resource-class labels are held in OpenStack "
+                        "and are not recorded in the repositories."
+                    )
+                pool_results.append(pool_result)
+            unknown_reasons = [item["reason"] for item in pool_results if item["state"] == "unknown"]
+            shortage_reasons = [
+                item["reason"] for item in pool_results if item["state"] == "value_mismatch"
+            ]
+            shortages = bool(shortage_reasons)
+            if not pool_errors and not shortages and not unknown_reasons:
+                results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "declared_in_main", "info", pools, pool_results, "Every node pool has enough matching inventory hosts."))
+            elif not pool_errors and not shortages:
+                results.append(_result(
+                    "workload.node_pool_hosts", "workload", workload, OAC_INFRA_REPOSITORY,
+                    INVENTORY_PATH, "unknown", "advisory", pools, pool_results,
+                    " ".join(unknown_reasons),
+                    next_action="Verify the hosts' actual resource-class labels in OpenStack.",
+                ))
+            else:
+                reason = "At least one node pool lacks matching inventory hosts."
+                if pool_errors:
+                    reason = "Malformed nodePools configuration: " + " ".join(pool_errors)
+                if shortage_reasons:
+                    reason += " " + " ".join(shortage_reasons)
+                if unknown_reasons:
+                    reason += " " + " ".join(unknown_reasons)
+                results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "value_mismatch", "blocking", pools, pool_results, reason))
+
+            gpu_enabled = str(_nested(values, ("clusterLabels", "massopen.cloud/feature-gpu"))).lower() == "true"
+            gpu_hosts = [
+                host
+                for host in hosts
+                if host.get("gpu") is True
+                or any(
+                    re.search(r"(?:^|[-_])(?:gpu|a100|h100)(?:[-_]|\d|$)", str(value).lower())
+                    for value in (
+                        host.get("resource_class"),
+                        host.get("flavor"),
+                        infra.hardware_resource_classes.value.get(host.get("node_name")),
+                    )
+                )
+            ]
+            gpu_observed = {
+                "clusterLabels.massopen.cloud/feature-gpu": str(gpu_enabled).lower(),
+                "gpu_host_count": len(gpu_hosts),
+            }
+            gpu_evidence = {"gpu_hosts": [host.get("name") for host in gpu_hosts]}
+            if not gpu_enabled or gpu_hosts:
+                results.append(_result("workload.gpu_without_hosts", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "GPU configuration is consistent with the inventory.", evidence=gpu_evidence))
+            else:
+                results.append(_result("workload.gpu_without_hosts", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "advisory", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "clusterLabels.massopen.cloud/feature-gpu is true, but no GPU hosts were found in the inventory.", evidence=gpu_evidence))
 
         placements_path = (
             f"values/{environment.infra_cluster}/local-cluster/acm-placements.yaml"

@@ -24,6 +24,7 @@ from .model import (
     StatusReport,
 )
 from .observed import (
+    BARE_METAL_WORKLOAD_CHECKS,
     AppsObservation,
     ClusterInventoryObservation,
     InfraObservation,
@@ -34,6 +35,9 @@ from .observed import (
     SourceValue,
     UPDATE_AGENTS_PATH,
     inventory_clusters,
+    is_kubevirt_hosted,
+    discover_workload_clusters,
+    observe_workload_platforms,
     read_infra_observation,
     read_keycloak_observation,
     read_environment_observation,
@@ -70,6 +74,10 @@ _NEXT_ACTIONS = {
     ),
     "workload.agent_labels_inputs": (
         "Edit the inventory inputs used by infra/update-agents.yaml."
+    ),
+    "workload.kubevirt_infrastructure_cluster": (
+        "Set the guest's infrastructure-cluster kubeconfig secret and declare "
+        "the infrastructure cluster and guest in the oac-apps files named in the gaps."
     ),
     "hub.image_inventory": (
         "Edit CCI-MOC/oac-infra at hub-images/inventory.yml and add the hub "
@@ -130,9 +138,12 @@ def _safe_yaml_value(text: str) -> Any:
         return None
 
 
-def list_environments(client: GitHubClient) -> list[dict[str, Any]]:
+def list_environments(
+    client: GitHubClient, registry: EnvironmentRegistry | None = None
+) -> list[dict[str, Any]]:
     """List hub and workload clusters supported by the status checker."""
 
+    registry = registry or EnvironmentRegistry.load(DEFAULT_REGISTRY_PATH)
     repository = OAC_INFRA_REPOSITORY
     tree = client.get_tree(repository)
     hub_inventory_path = "hub-images/inventory.yml"
@@ -167,10 +178,8 @@ def list_environments(client: GitHubClient) -> list[dict[str, Any]]:
     clusters: list[dict[str, Any]] = []
     for infra_cluster in infra_clusters:
         base_name = infra_cluster[: -len("-infra")]
-        workload_clusters = sorted(
-            cluster
-            for cluster in all_clusters
-            if cluster.startswith(f"{base_name}-") and cluster != infra_cluster
+        workload_clusters = discover_workload_clusters(
+            client, Environment(base_name), all_clusters
         )
         hub_status_command = f"moc-env status-hub {base_name}"
         workload_status_command = f"moc-env status-workload {base_name}"
@@ -194,8 +203,9 @@ def list_environments(client: GitHubClient) -> list[dict[str, Any]]:
                     "status_command": (
                         f"{workload_status_command} --workload {workload_name}"
                     ),
-                    "source_repository": repository,
-                    "source_path": inventory_path,
+                    "source_repository": repository if workload_cluster in all_clusters else "CCI-MOC/oac-apps",
+                    "source_path": inventory_path if workload_cluster in all_clusters else f"hosted-clusters/{infra_cluster}/{workload_cluster}/values.yaml",
+                    **({"note": "Test cluster"} if workload_cluster in registry.test_clusters else {}),
                 }
             )
     return clusters
@@ -247,6 +257,7 @@ class StatusChecker:
         *,
         evaluate_prs: bool = True,
     ) -> StatusReport:
+        observation = None
         try:
             checks: list[CheckResult] = []
             observation = read_environment_observation(
@@ -260,12 +271,33 @@ class StatusChecker:
                 ),
             )
             environment = observation.environment
+            if path_scope != "workload" and any(
+                cluster in self.registry.test_clusters
+                for cluster in environment.workload_clusters or ()
+            ):
+                environment = replace(environment, workload_clusters=tuple(
+                    cluster for cluster in environment.workload_clusters or ()
+                    if cluster not in self.registry.test_clusters
+                ))
+                observation = replace(
+                    observation,
+                    environment=environment,
+                    infra=replace(
+                        observation.infra,
+                        workload_clusters=environment.workload_clusters or (),
+                        clusters={
+                            cluster: value for cluster, value in observation.infra.clusters.items()
+                            if cluster == environment.infra_cluster
+                            or cluster in (environment.workload_clusters or ())
+                        },
+                    ),
+                )
             if observation.issue is not None:
                 checks.extend(
                     self._issue_checks(environment, observation.issue)
                 )
             infra_checks, environment = self._infra_checks(
-                environment, observation.infra
+                environment, observation.infra, observation.apps
             )
             checks.extend(infra_checks)
             checks.extend(self._keycloak_checks(environment, observation.keycloak))
@@ -282,7 +314,9 @@ class StatusChecker:
             self._apply_boot_image_severities(checks)
         except RateLimitError:
             checks = annotate_and_sort_checks(
-                self._rate_limited_checks(environment, path_scope)
+                self._rate_limited_checks(
+                    environment, path_scope, observation.apps if observation else None
+                )
             )
             self._apply_source_refs(checks)
             apply_descriptions(
@@ -295,6 +329,7 @@ class StatusChecker:
                 overall_state="UNKNOWN",
                 metadata=self._metadata(),
                 rate_limited=True,
+                kubevirt_clusters=self._kubevirt_clusters(environment, observation.apps) if observation else (),
             )
         checks = annotate_and_sort_checks(checks)
         self._apply_source_refs(checks)
@@ -322,6 +357,7 @@ class StatusChecker:
             environment=environment,
             checks=checks,
             overall_state=self._overall_state(checks),
+            kubevirt_clusters=self._kubevirt_clusters(environment, observation.apps),
             metadata=self._metadata(),
             pull_requests=pulls,
             pull_requests_unavailable=observation.apps.pull_requests_unavailable,
@@ -375,6 +411,9 @@ class StatusChecker:
             add(infra, "infra/inventory/00hosts.yaml")
             add(infra, UPDATE_AGENTS_PATH)
             add(infra, HARDWARE_NETWORK_DOC_PATH)
+        elif check.id == "workload.kubevirt_infrastructure_cluster":
+            add(apps, f"hosted-clusters/{hub}/")
+            add(apps, f"values/{hub}/")
         elif check.id in {
             "workload.api_address_network",
             "workload.ingress_address_network",
@@ -469,7 +508,7 @@ class StatusChecker:
                     self.client, environment, progress=self._emit_progress
                 )
                 infra_results, candidate_environment = self._infra_checks(
-                    environment, infra
+                    environment, infra, apps
                 )
                 if any(item.id in affected_ids for item in infra_results):
                     results.extend(
@@ -523,6 +562,7 @@ class StatusChecker:
                     "hub.argocd_apps",
                     "workload.hosted_cluster_values",
                     "workload.component_values",
+                    "workload.kubevirt_infrastructure_cluster",
                     "hub.oidc_client",
                 }
             }
@@ -591,16 +631,26 @@ class StatusChecker:
                 "workload.node_pool_hosts",
                 "workload.gpu_without_hosts",
                 "workload.keycloak_oidc_client",
+                "workload.kubevirt_infrastructure_cluster",
             }:
                 wanted.add(
                     f"hosted-clusters/{hub}/{workload}/values.yaml"
                 )
+        if "workload.kubevirt_infrastructure_cluster" in affected_ids:
+            wanted.update(
+                path for path in tree
+                if path.startswith(f"values/{hub}/")
+                and (
+                    path.endswith("/hypervisor-cluster.yaml")
+                    or path == f"values/{hub}/local-cluster/hcp-config.yaml"
+                )
+            )
 
         files = dict(baseline.files)
         # A candidate deletion must hide the baseline file; changed files that
         # remain in the tree are fetched at the candidate ref below.
         for path in list(files):
-            if path not in tree and path.startswith("hosted-clusters/"):
+            if path not in tree and path.startswith(("hosted-clusters/", f"values/{hub}/")):
                 files.pop(path, None)
         for path in sorted(wanted):
             if path not in tree:
@@ -620,6 +670,7 @@ class StatusChecker:
                 ref=self.client.ref_for(repository),
             ),
             files=files,
+            workload_platform_types=observe_workload_platforms(files),
             pull_requests=(),
             pull_requests_unavailable=None,
         )
@@ -805,7 +856,7 @@ class StatusChecker:
         return results
 
     def _rate_limited_checks(
-        self, environment: Environment, path_scope: str
+        self, environment: Environment, path_scope: str, apps: AppsObservation | None = None
     ) -> list[CheckResult]:
         definitions = {
             "shared": (
@@ -828,6 +879,7 @@ class StatusChecker:
                 ("hub.moc_dns_records", "Hub moc-dns records", "CCI-MOC/moc-dns", "zonefiles"),
             ),
             "workload": (
+                ("workload.kubevirt_infrastructure_cluster", "Workload KubeVirt infrastructure cluster", "CCI-MOC/oac-apps", "hosted-clusters"),
                 ("workload.inventory", "Workload host inventory", "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml"),
                 ("workload.boot_image", "Workload discovery image", "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml"),
                 ("workload.agent_labels_inputs", "Workload agent-label inputs", "CCI-MOC/oac-infra", "infra/update-agents.yaml"),
@@ -862,6 +914,11 @@ class StatusChecker:
             )
             for cluster in clusters:
                 for check_id, name, repository, path in definitions[scope]:
+                    kubevirt = is_kubevirt_hosted(apps, hub_cluster, cluster)
+                    if check_id in BARE_METAL_WORKLOAD_CHECKS and kubevirt:
+                        continue
+                    if check_id == "workload.kubevirt_infrastructure_cluster" and not kubevirt:
+                        continue
                     results.append(
                         CheckResult(
                             id=check_id,
@@ -880,6 +937,13 @@ class StatusChecker:
                         )
                     )
         return results
+
+    @staticmethod
+    def _kubevirt_clusters(environment: Environment, apps: AppsObservation | None) -> tuple[str, ...]:
+        return tuple(
+            cluster for cluster in environment.workload_clusters or ()
+            if is_kubevirt_hosted(apps, environment.infra_cluster, cluster)
+        )
 
     def _description_context(
         self,
@@ -1065,6 +1129,7 @@ class StatusChecker:
         self,
         environment: Environment,
         observation: InfraObservation,
+        apps: AppsObservation | None = None,
     ) -> tuple[list[CheckResult], Environment]:
         repository = OAC_INFRA_REPOSITORY
         results: list[CheckResult] = []
@@ -1075,6 +1140,8 @@ class StatusChecker:
 
         for cluster_observation in observation.clusters.values():
             cluster = cluster_observation.cluster.value
+            if is_kubevirt_hosted(apps, environment.infra_cluster, cluster):
+                continue
             inventory_id = (
                 "hub.inventory"
                 if cluster == environment.infra_cluster
@@ -1964,7 +2031,82 @@ class StatusChecker:
                 )
             )
 
+        results.extend(
+            self._kubevirt_infrastructure_check(environment, observation, guest)
+            for guest in environment.workload_clusters or ()
+            if is_kubevirt_hosted(observation, environment.infra_cluster, guest)
+        )
         return results
+
+    def _kubevirt_infrastructure_check(
+        self, environment: Environment, apps: AppsObservation, guest: str
+    ) -> CheckResult:
+        hub = environment.infra_cluster
+        guest_path = f"hosted-clusters/{hub}/{guest}/values.yaml"
+        hcp_path = f"values/{hub}/local-cluster/hcp-config.yaml"
+
+        def mapping(path: str) -> dict[str, Any]:
+            value = _safe_yaml_value(apps.files.get(path, ""))
+            return value if isinstance(value, dict) else {}
+
+        platform = mapping(guest_path).get("platform", {})
+        kubevirt = platform.get("kubevirt", {}) if isinstance(platform, dict) else {}
+        secret = kubevirt.get("infraKubeConfigSecretName") if isinstance(kubevirt, dict) else None
+        valid_secret = isinstance(secret, str) and secret.endswith("-kubeconfig") and bool(secret.removesuffix("-kubeconfig"))
+        infrastructure = secret.removesuffix("-kubeconfig") if isinstance(secret, str) and valid_secret else None
+        name = infrastructure or "<infrastructure cluster>"
+        component_path = f"values/{hub}/{name}/hypervisor-cluster.yaml"
+        infrastructure_path = f"hosted-clusters/{hub}/{name}/values.yaml"
+        configured = mapping(hcp_path).get("hypervisorClusters", [])
+        guests = mapping(component_path).get("hostedClusters", [])
+        registered = isinstance(configured, list) and any(
+            isinstance(item, dict) and item.get("name") == infrastructure
+            for item in configured
+        ) if infrastructure else False
+        guest_listed = infrastructure is not None and isinstance(guests, list) and guest in guests
+        infrastructure_present = infrastructure_path in apps.paths.value
+        requirements = {
+            "kubeconfig secret": (valid_secret, guest_path,
+                "platform.kubevirt.infraKubeConfigSecretName must be set to a non-empty infrastructure cluster name ending in -kubeconfig"),
+            "infrastructure cluster registration": (registered, hcp_path,
+                f"the infrastructure cluster list must contain name {name}"),
+            "guest registration": (guest_listed, component_path,
+                f"hostedClusters must contain {guest}"),
+            "infrastructure cluster values": (infrastructure_present, infrastructure_path,
+                "the infrastructure cluster values.yaml must exist"),
+        }
+        failures = [
+            f"{label}: {description} ({path})."
+            for label, (ok, path, description) in requirements.items() if not ok
+        ]
+        check_id = "workload.kubevirt_infrastructure_cluster"
+        state = "value_mismatch" if failures else "declared_in_main"
+        return CheckResult(
+            id=check_id,
+            stage="Hardware and inventory",
+            check="Workload KubeVirt infrastructure cluster",
+            scope="workload",
+            cluster=guest,
+            repository=apps.source_repository,
+            path=guest_path,
+            ref="main",
+            state=state,
+            severity="blocking" if failures else "info",
+            expected={label: True for label in requirements},
+            actual={
+                "infraKubeConfigSecretName": secret,
+                "infrastructure_cluster": infrastructure,
+                **{label: ok for label, (ok, _, _) in requirements.items()},
+            },
+            reason=" ".join(failures) if failures else f"{guest} runs its VMs on {infrastructure}.",
+            missing=failures or None,
+            evidence={
+                "input_paths": [guest_path, hcp_path, component_path, infrastructure_path],
+                "requirements": {label: description for label, (_, _, description) in requirements.items()},
+            },
+            url=github_url(apps.source_repository, guest_path),
+            next_action=_next_action(check_id, state),
+        )
 
     def _apply_boot_image_severities(self, checks: list[CheckResult]) -> None:
         """Downgrade generic boot-image gaps when later-stage evidence exists."""

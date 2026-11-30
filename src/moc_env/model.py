@@ -214,6 +214,7 @@ class StatusReport:
     pull_requests_unavailable: str | None = None
     history_links: tuple[dict[str, Any], ...] = ()
     rate_limited: bool = False
+    kubevirt_clusters: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         state_counts: dict[str, int] = {}
@@ -297,10 +298,16 @@ class StatusReport:
         return [phase.to_dict() for phase in phase_definitions(self.scope)]
 
     def _not_checked(self) -> list[dict[str, object]]:
+        # Agent visibility/approval are bare-metal steps, not guest checks.
+        workload_clusters = self.environment.workload_clusters or ()
+        only_kubevirt = bool(workload_clusters) and all(
+            cluster in self.kubevirt_clusters for cluster in workload_clusters
+        )
         if self.scope == "environment":
             entries = [
                 entry
                 for scope in ("hub", "workload")
+                if scope != "workload" or not only_kubevirt
                 for entry in not_checked_entries(
                     scope,
                     (
@@ -317,7 +324,7 @@ class StatusReport:
                 if self.scope == "workload"
                 else self.environment.infra_cluster
             )
-            entries = not_checked_entries(self.scope, cluster or "")
+            entries = [] if self.scope == "workload" and only_kubevirt else not_checked_entries(self.scope, cluster or "")
         return [entry.to_dict() for entry in entries]
 
     def _scope_current_phase(self, scope: str) -> int | str:

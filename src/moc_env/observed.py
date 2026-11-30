@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 from .github import GitHubClient, GitHubError
+from .charts import workload_directories
 from .model import Environment
 from .repositories import (
     MOC_ISSUES_REPOSITORY,
@@ -26,6 +27,14 @@ HARDWARE_NETWORK_DOC_PATH = (
 HUB_INVENTORY_PATH = "hub-images/inventory.yml"
 KEYCLOAK_PATH = "main.tf"
 ProgressCallback = Callable[[str, str, str, str], None]
+
+BARE_METAL_WORKLOAD_CHECKS = frozenset({
+    "workload.inventory",
+    "workload.boot_image",
+    "workload.agent_labels_inputs",
+    "workload.node_pool_hosts",
+    "workload.gpu_without_hosts",
+})
 
 
 @dataclass(frozen=True)
@@ -117,6 +126,52 @@ def inventory_clusters(node: Any) -> list[str]:
     for child in child_nodes:
         clusters.extend(inventory_clusters(child))
     return sorted(set(clusters))
+
+
+def discover_workload_clusters(
+    client: GitHubClient,
+    environment: Environment,
+    inventory_names: list[str] | None = None,
+    *,
+    apps_tree: dict[str, Any] | None = None,
+) -> tuple[str, ...]:
+    """Append only apps-only KubeVirt guests to the existing inventory order."""
+
+    if inventory_names is None:
+        tree = client.get_tree(OAC_INFRA_REPOSITORY)
+        text = (
+            client.get_file(OAC_INFRA_REPOSITORY, INVENTORY_PATH)
+            if INVENTORY_PATH in tree else None
+        )
+        inventory = yaml.safe_load(text) if text else None
+        inventory_names = inventory_clusters(inventory)
+    inventory_workloads = list(dict.fromkeys(
+        name for name in inventory_names
+        if name.startswith(f"{environment.base_name}-")
+        and name != environment.infra_cluster
+    ))
+    if apps_tree is None:
+        apps_tree = client.get_tree(OAC_APPS_REPOSITORY)
+    declared = workload_directories(apps_tree).get(
+        environment.infra_cluster, []
+    )
+    files = {}
+    for name in sorted(set(declared) - set(inventory_workloads)):
+        path = f"hosted-clusters/{environment.infra_cluster}/{name}/values.yaml"
+        try:
+            files[path] = client.get_file(OAC_APPS_REPOSITORY, path)
+        except GitHubError:
+            continue
+    apps = AppsObservation(
+        paths=SourceValue(tuple(apps_tree), OAC_APPS_REPOSITORY, "git/trees/main?recursive=1"),
+        pull_requests=(),
+        source_repository=OAC_APPS_REPOSITORY,
+        workload_platform_types=observe_workload_platforms(files),
+    )
+    return (*inventory_workloads, *(
+        name for name in sorted(set(declared) - set(inventory_workloads))
+        if is_kubevirt_hosted(apps, environment.infra_cluster, name)
+    ))
 
 
 @dataclass(frozen=True)
@@ -260,6 +315,34 @@ class AppsObservation:
     files: dict[str, str] = field(default_factory=dict)
     pull_requests_unavailable: str | None = None
     history_links: tuple[dict[str, Any], ...] = ()
+    workload_platform_types: dict[str, SourceValue] = field(default_factory=dict)
+
+
+def is_kubevirt_hosted(observation: Any, hub: str, workload: str) -> bool:
+    """Classify recorded platform data; absent observations/data are not KubeVirt."""
+
+    platforms = getattr(observation, "workload_platform_types", None)
+    if not isinstance(platforms, dict):
+        return False
+    platform = platforms.get(f"hosted-clusters/{hub}/{workload}/values.yaml")
+    return isinstance(platform, SourceValue) and str(platform.value).lower() == "kubevirt"
+
+
+def observe_workload_platforms(files: dict[str, str]) -> dict[str, SourceValue]:
+    """Record platform.type from each hosted workload's own values file."""
+
+    platforms: dict[str, SourceValue] = {}
+    for path, text in files.items():
+        if not (path.startswith("hosted-clusters/") and len(path.split("/")) == 4):
+            continue
+        try:
+            values = yaml.safe_load(text)
+        except yaml.YAMLError:
+            continue
+        platform = values.get("platform") if isinstance(values, dict) else None
+        if isinstance(platform, dict):
+            platforms[path] = SourceValue(platform.get("type"), OAC_APPS_REPOSITORY, path)
+    return platforms
 
 
 @dataclass(frozen=True)
@@ -380,6 +463,8 @@ def read_infra_observation(
     client: GitHubClient,
     environment: Environment,
     progress: ProgressCallback | None = None,
+    *,
+    apps_tree: dict[str, Any] | None = None,
 ) -> InfraObservation:
     """Read and normalize the current oac-infra repository state."""
 
@@ -435,13 +520,8 @@ def read_infra_observation(
         confidence="exact" if inventory_supported else "unsupported",
     )
     all_clusters = inventory_clusters(inventory_root)
-    discovered_workloads = tuple(
-        sorted(
-            cluster
-            for cluster in all_clusters
-            if cluster.startswith(f"{environment.base_name}-")
-            and cluster != environment.infra_cluster
-        )
+    discovered_workloads = discover_workload_clusters(
+        client, environment, all_clusters, apps_tree=apps_tree
     )
     workload_clusters: tuple[str, ...]
     if environment.workload_clusters is None:
@@ -712,6 +792,8 @@ def read_apps_observation(
     progress: ProgressCallback | None = None,
     include_pull_requests: bool = True,
     path_scope: str = "environment",
+    *,
+    tree: dict[str, Any] | None = None,
 ) -> AppsObservation:
     """Read merged oac-apps paths and environment-relevant pull requests."""
 
@@ -723,7 +805,8 @@ def read_apps_observation(
             repository,
             "git/trees/main?recursive=1",
         )
-    tree = client.get_tree(repository)
+    if tree is None:
+        tree = client.get_tree(repository)
     values_files: dict[str, str] = {}
     for path in tree:
         if path.startswith("hosted-clusters/") and path.endswith("/values.yaml"):
@@ -731,6 +814,27 @@ def read_apps_observation(
                 values_files[path] = client.get_file(repository, path)
             except GitHubError:
                 pass
+    workload_platform_types = observe_workload_platforms(values_files)
+    platforms_observation = AppsObservation(
+        paths=SourceValue(tuple(tree), repository, "git/trees/main?recursive=1"),
+        pull_requests=(),
+        source_repository=repository,
+        workload_platform_types=workload_platform_types,
+    )
+    if any(
+        is_kubevirt_hosted(platforms_observation, environment.infra_cluster, cluster)
+        for cluster in workload_directories(tree).get(environment.infra_cluster, [])
+    ):
+        # These declarations connect a guest to another workload of its hub.
+        for path in tree:
+            if path.startswith(f"values/{environment.infra_cluster}/") and (
+                path == f"values/{environment.infra_cluster}/local-cluster/hcp-config.yaml"
+                or path.endswith("/hypervisor-cluster.yaml")
+            ):
+                try:
+                    values_files[path] = client.get_file(repository, path)
+                except GitHubError:
+                    pass
     hub = environment.infra_cluster
     environment_path_prefixes = (
         f"hosted-clusters/{hub}/",
@@ -932,6 +1036,7 @@ def read_apps_observation(
         pull_requests=tuple(pull_requests),
         source_repository=repository,
         files=values_files,
+        workload_platform_types=workload_platform_types,
         pull_requests_unavailable=(
             "\n".join(pull_request_errors) if pull_request_errors else None
         ),
@@ -1125,7 +1230,8 @@ def read_environment_observation(
     """Read all Phase 1 observations for an environment."""
 
     issue = read_issue_observation(client, environment, progress)
-    infra = read_infra_observation(client, environment, progress)
+    apps_tree = client.get_tree(OAC_APPS_REPOSITORY)
+    infra = read_infra_observation(client, environment, progress, apps_tree=apps_tree)
     if environment.workload_clusters is None:
         environment = replace(
             environment,
@@ -1145,6 +1251,7 @@ def read_environment_observation(
         progress,
         include_pull_requests=include_pull_requests,
         path_scope=path_scope,
+        tree=apps_tree,
     )
     return ObservedEnvironment(
         environment=environment,

@@ -45,7 +45,7 @@ from .github import GitHubClient as ApiGitHubClient, GitHubError, RateLimitError
 from .github_tarball import DownloadError, new_github_client as GitHubClient, selected_backend
 from .model import Environment
 from .live_cli import configure_capture, configure_verify, capture_handler, verify_handler
-from .observed import read_apps_observation, read_chart_values_reference_observation, read_infra_observation, read_issue_observation
+from .observed import discover_workload_clusters, read_apps_observation, read_chart_values_reference_observation, read_infra_observation, read_issue_observation
 from .plan import build_infra_change_plan, render_change_plan_json, render_change_plan_markdown, render_change_plan_text
 from .registry import DEFAULT_REGISTRY_PATH, EnvironmentRegistry, RegistryError
 from .repositories import status_request_urls
@@ -281,7 +281,7 @@ def _completion_handler(args: argparse.Namespace, **_context: Any) -> int:
 def _list_handler(args: argparse.Namespace, **_context: Any) -> int:
     client = _new_github_client(args, _resolve_github_token(args))
     try:
-        environments = list_environments(client)
+        environments = list_environments(client, _context.get("registry"))
     except (GitHubError, RateLimitError) as exc:
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
@@ -635,9 +635,9 @@ def _status_handler(
     estimated_calls = len(candidate_urls)
     try:
         client.reserve_quota(estimated_calls, candidate_urls)
-        rows = list_environments(client)
+        rows = list_environments(client, registry)
         known_names = sorted({row["environment"] for row in rows if row["type"] == "hub"})
-        workload_clusters = [row["cluster"] for row in rows if row["environment"] == args.environment and row["type"] == "workload"]
+        workload_clusters = list(discover_workload_clusters(client, environment))
     except (GitHubError, RateLimitError) as exc:
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
@@ -653,6 +653,8 @@ def _status_handler(
             selected_workload = resolve_workload_argument(args.environment, args.workload, workload_clusters)
         except ValueError:
             return 2
+    else:
+        workload_clusters = [cluster for cluster in workload_clusters if cluster not in registry.test_clusters]
     environment = Environment(name=args.environment, issue_number=issue_number, workload_clusters=tuple(workload_clusters))
     checker = StatusChecker(
         client=client,

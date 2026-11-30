@@ -49,6 +49,20 @@ class DescriptionContext:
 
 
 CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
+    "workload.kubevirt_infrastructure_cluster": CheckDescription(
+        verifies=(
+            "Reads CCI-MOC/oac-apps hosted-clusters/{hub}/{workload}/values.yaml. "
+            "Requires platform.kubevirt.infraKubeConfigSecretName to end in "
+            "-kubeconfig, identifying an infrastructure cluster. Requires its "
+            "name in values/{hub}/local-cluster/hcp-config.yaml, the guest in "
+            "that infrastructure cluster's component values, and the infrastructure "
+            "cluster's own hosted-cluster values.yaml."
+        ),
+        not_verified=(
+            "Does not verify the kubeconfig secret's existence or contents, "
+            "VM capacity, or live infrastructure cluster connectivity."
+        ),
+    ),
     "request.issue": CheckDescription(
         verifies=(
             "Reads CCI-MOC/MOC-issues issue #{issue} through the GitHub issues "
