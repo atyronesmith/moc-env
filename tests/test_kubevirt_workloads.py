@@ -216,6 +216,39 @@ class KubeVirtWorkloadTest(unittest.TestCase):
         self.assertEqual(check.scope, "workload")
         self.assertEqual(check.reason, f"{GUEST} runs its VMs on {INFRASTRUCTURE}.")
 
+    def test_kubevirt_without_ingress_pool_has_no_ingress_network_check(self):
+        for vlans_available in (False, True):
+            with self.subTest(vlans_available=vlans_available):
+                client = OfflineKubeVirtClient()
+                if vlans_available:
+                    client.files["CCI-MOC/ansible-switches"] = {
+                        "group_vars/all/vlans.yaml": "vlans: []\n",
+                    }
+                values = yaml.safe_load(client.files[OAC_APPS_REPOSITORY][GUEST_PATH])
+                self.assertNotIn("poolAddress", values.get("ingress", {}))
+                report = report_for(client, workload=GUEST)
+                self.assertFalse(any(
+                    check.id == "workload.ingress_address_network"
+                    for check in report.checks
+                ))
+
+    def test_bare_metal_without_ingress_pool_is_still_blocking(self):
+        client = OfflineKubeVirtClient()
+        client.files["CCI-MOC/ansible-switches"] = {
+            "group_vars/all/vlans.yaml": "vlans: []\n",
+        }
+        values = yaml.safe_load(client.files[OAC_APPS_REPOSITORY][INFRASTRUCTURE_PATH])
+        self.assertNotIn("poolAddress", values.get("ingress", {}))
+        report = report_for(client, workload=INFRASTRUCTURE)
+        check = next(
+            check for check in report.checks
+            if check.id == "workload.ingress_address_network"
+        )
+        self.assertEqual(check.cluster, INFRASTRUCTURE)
+        self.assertEqual(check.state, "missing")
+        self.assertEqual(check.severity, "blocking")
+        self.assertEqual(check.reason, "The ingress pool address is absent from ingress.poolAddress.")
+
     def test_lowercase_type_and_name_without_environment_prefix(self):
         client = OfflineKubeVirtClient()
         self.update_guest(client, type="kubevirt")

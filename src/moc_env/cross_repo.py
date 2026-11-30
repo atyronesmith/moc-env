@@ -1095,29 +1095,30 @@ def _workload_value_checks(
         else:
             results.append(_result("workload.api_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected, api_ip, "The API address is not inside the hub machine network."))
 
-        if not vlans_available:
-            results.append(_unknown("workload.ingress_address_network", "workload", workload, ANSIBLE_SWITCHES_REPOSITORY, ANSIBLE_SWITCHES_VLANS, vlans_error or vlans_parse or "vlans.yaml does not contain a vlans list.", {}))
-        else:
-            pool = _nested(values, ("ingress", "poolAddress"))
-            vlan = _workload_vlan(vlans, workload)
-            expected_pool = {
-                "poolAddress": pool,
-                "machine_network": machine_network,
-                "vlan_name": vlan.get("name") if vlan else None,
-                "vlan_subnet": vlan.get("subnet4") if vlan else None,
-            }
-            if pool is None:
-                results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "missing", "blocking", expected_pool, None, "The ingress pool address is absent from ingress.poolAddress."))
-            elif not _is_address_or_interface(pool):
-                results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, f"The ingress pool address {pool!r} is not a valid IP address or interface."))
-            elif vlan is None:
-                results.append(_unknown("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, f"No VLAN matched {workload}, so ingress pool address membership could not be checked.", expected_pool))
+        if not is_kubevirt_hosted(apps, environment.infra_cluster, workload):
+            if not vlans_available:
+                results.append(_unknown("workload.ingress_address_network", "workload", workload, ANSIBLE_SWITCHES_REPOSITORY, ANSIBLE_SWITCHES_VLANS, vlans_error or vlans_parse or "vlans.yaml does not contain a vlans list.", {}))
             else:
-                vlan_reason = f" Selected VLAN {vlan['name']} ({vlan.get('subnet4')})."
-                if not _address_in(pool, machine_network) and _address_in(pool, vlan.get("subnet4")):
-                    results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", expected_pool, pool, "The ingress pool address is on the expected network." + vlan_reason))
+                pool = _nested(values, ("ingress", "poolAddress"))
+                vlan = _workload_vlan(vlans, workload)
+                expected_pool = {
+                    "poolAddress": pool,
+                    "machine_network": machine_network,
+                    "vlan_name": vlan.get("name") if vlan else None,
+                    "vlan_subnet": vlan.get("subnet4") if vlan else None,
+                }
+                if pool is None:
+                    results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "missing", "blocking", expected_pool, None, "The ingress pool address is absent from ingress.poolAddress."))
+                elif not _is_address_or_interface(pool):
+                    results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, f"The ingress pool address {pool!r} is not a valid IP address or interface."))
+                elif vlan is None:
+                    results.append(_unknown("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, f"No VLAN matched {workload}, so ingress pool address membership could not be checked.", expected_pool))
                 else:
-                    results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, "The ingress pool address is on the wrong network." + vlan_reason))
+                    vlan_reason = f" Selected VLAN {vlan['name']} ({vlan.get('subnet4')})."
+                    if not _address_in(pool, machine_network) and _address_in(pool, vlan.get("subnet4")):
+                        results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", expected_pool, pool, "The ingress pool address is on the expected network." + vlan_reason))
+                    else:
+                        results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, "The ingress pool address is on the wrong network." + vlan_reason))
 
         hostnames = [record.get("hostname") for record in (_nested(values, ("dns", "records")) or []) if isinstance(record, dict)]
         external_domain = (hub_values_file or {}).get("hcpExternalDomain")
