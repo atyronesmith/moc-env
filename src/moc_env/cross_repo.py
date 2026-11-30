@@ -16,6 +16,7 @@ from .model import CheckResult, Environment
 from .observed import (
     AppsObservation, BARE_METAL_WORKLOAD_CHECKS, HARDWARE_NETWORK_DOC_PATH,
     INVENTORY_PATH, InfraObservation,
+    effective_hcp_external_domain,
     is_kubevirt_hosted,
 )
 from . import feature_charts
@@ -319,7 +320,7 @@ def _moc_aws_checks(
         if not cert_matches:
             expected_policy: dict[str, Any] = {"cluster": cluster}
             if scope == "workload":
-                domain = (hub_values_file or {}).get("hcpExternalDomain")
+                domain = effective_hcp_external_domain(hub_values_file)
                 expected_policy.update({
                     "zone_name": domain,
                     "cluster_subdomain": f"{cluster}.{domain}" if domain else None,
@@ -443,10 +444,10 @@ def _evaluate_keycloak_client(
 ) -> dict[str, Any]:
     """Read moc-keycloak main.tf once and compare the workload client."""
 
-    external_domain = (hub_values_file or {}).get("hcpExternalDomain")
-    if not isinstance(external_domain, str) or not external_domain:
+    external_domain = effective_hcp_external_domain(hub_values_file)
+    if external_domain is None:
         return {
-            "error": "hcpExternalDomain is unavailable from the hub hosted-cluster defaults.",
+            "error": "hcpExternalDomain and hcpInternalDomain are unavailable from the hub hosted-cluster defaults.",
         }
     text, error = _read_file(client, "CCI-MOC/moc-keycloak", "main.tf", progress)
     blocks, block_error = _hcl_blocks(text, error)
@@ -1129,7 +1130,7 @@ def _workload_value_checks(
                         results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, "The ingress pool address is on the wrong network." + vlan_reason))
 
         hostnames = [record.get("hostname") for record in (_nested(values, ("dns", "records")) or []) if isinstance(record, dict)]
-        external_domain = (hub_values_file or {}).get("hcpExternalDomain")
+        external_domain = effective_hcp_external_domain(hub_values_file)
         valid_domains = tuple(
             domain
             for domain in (base_domain, external_domain)
@@ -1146,7 +1147,7 @@ def _workload_value_checks(
         ]
         expected_domains = {"baseDomain": base_domain, "hcpExternalDomain": external_domain}
         if not valid_domains:
-            results.append(_unknown("workload.dns_base_domain", "workload", workload, "CCI-MOC/oac-apps", path, "Hosted-cluster baseDomain and hcpExternalDomain are unavailable from the hub hosted-cluster defaults.", expected_domains))
+            results.append(_unknown("workload.dns_base_domain", "workload", workload, "CCI-MOC/oac-apps", path, "Hosted-cluster baseDomain, hcpExternalDomain and hcpInternalDomain are unavailable from the hub hosted-cluster defaults.", expected_domains))
         elif not invalid:
             reason = (
                 "All DNS record hostnames use the hub hosted-cluster domains."

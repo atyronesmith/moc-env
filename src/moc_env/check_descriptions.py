@@ -46,6 +46,7 @@ class DescriptionContext:
     hub_client_secret_name: str = ""
     workload_redirect_uri: str = ""
     workload_client_secret_name: str = ""
+    hcp_external_domain_defaulted: bool = False
 
 
 CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
@@ -448,7 +449,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
             "Reads dns.records[].hostname from "
             "hosted-clusters/{hub}/{workload}/values.yaml. The check passes when "
             "every hostname ends with the hub baseDomain `{base_domain}` or "
-            "hcpExternalDomain `{hcp_external_domain}` taken from "
+            "{hcp_external_domain_source} `{hcp_external_domain}` taken from "
             "hosted-clusters/{hub}/values.yaml. "
             "A workload that declares no dns.records passes without any comparison."
         ),
@@ -632,6 +633,10 @@ def _values(check_id: str, context: DescriptionContext) -> dict[str, str]:
         "base_domain": context.base_domain or "an unknown baseDomain",
         "hcp_external_domain": context.hcp_external_domain
         or "an unknown hcpExternalDomain",
+        "hcp_external_domain_source": (
+            "hcpExternalDomain defaulting to hcpInternalDomain"
+            if context.hcp_external_domain_defaulted else "hcpExternalDomain"
+        ),
         "required_count": str(len(context.required_components)),
         "required_components": required,
         "optional_components": optional,

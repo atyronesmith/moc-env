@@ -342,6 +342,18 @@ class AppsObservation:
     workload_platform_types: dict[str, SourceValue] = field(default_factory=dict)
 
 
+def effective_hcp_external_domain(values: Any) -> str | None:
+    """Mirror hosted-cluster: an empty external domain inherits the internal one."""
+
+    if not isinstance(values, dict):
+        return None
+    external = values.get("hcpExternalDomain")
+    if isinstance(external, str) and external:
+        return external
+    internal = values.get("hcpInternalDomain")
+    return internal if isinstance(internal, str) and internal else None
+
+
 def is_kubevirt_hosted(observation: Any, hub: str, workload: str) -> bool:
     """Classify recorded platform data; absent observations/data are not KubeVirt."""
 

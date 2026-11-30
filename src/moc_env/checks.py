@@ -35,6 +35,7 @@ from .observed import (
     SourceValue,
     UPDATE_AGENTS_PATH,
     inventory_clusters,
+    effective_hcp_external_domain,
     is_kubevirt_hosted,
     discover_workload_clusters,
     observe_workload_platforms,
@@ -974,6 +975,7 @@ class StatusChecker:
         def text(value: Any) -> str | None:
             return value if isinstance(value, str) and value else None
 
+        external_domain = effective_hcp_external_domain(hub_defaults)
         return DescriptionContext(
             hub=environment.infra_cluster,
             workload=environment.workload_cluster,
@@ -982,7 +984,11 @@ class StatusChecker:
             domain=environment.domain,
             machine_network=text(hub_values.get("machine_network")),
             base_domain=text(hub_defaults.get("baseDomain")),
-            hcp_external_domain=text(hub_defaults.get("hcpExternalDomain")),
+            hcp_external_domain=external_domain,
+            hcp_external_domain_defaulted=(
+                external_domain is not None
+                and text(hub_defaults.get("hcpExternalDomain")) is None
+            ),
             required_components=self.registry.required_components(environment.name),
             optional_components=self.registry.optional_components(environment.name),
             keycloak_client=self.registry.keycloak_client_name(environment.name),

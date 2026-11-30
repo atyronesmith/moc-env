@@ -21,6 +21,7 @@ from .charts import ChartInventoryError, collect_chart_inventory
 from .cross_repo import _nested
 from .github import GitHubClient, GitHubError
 from .model import Environment
+from .observed import effective_hcp_external_domain
 from .verify_live import APPS, TRACKING, _template_kinds, _templates
 
 LOGIN_MESSAGE = "moc-env: install oc if needed and log in with oc login, then retry capture-live"
@@ -250,7 +251,7 @@ def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
         # Mirror hosted-cluster's hcpInternalDomain, hcpExternalDomain,
         # serviceDefaults/serviceHostname, and kubeAPIServerDNSName helpers.
         internal = _dns_name(_nested(hub_values, ("hcpInternalDomain",)))
-        external = _dns_name(_nested(hub_values, ("hcpExternalDomain",)) or internal)
+        external = _dns_name(effective_hcp_external_domain(hub_values))
         cluster_name = _dns_name(_nested(values, ("clusterName",)))
         if internal is None or external is None or cluster_name is None:
             manifest["identity_reason"] = f"declared API names cannot be derived: clusterName in {path}; hcpInternalDomain/hcpExternalDomain in {hub_path}"
