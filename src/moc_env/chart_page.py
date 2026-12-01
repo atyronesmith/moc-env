@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from typing import Iterable, Sequence
+from typing import Any, Iterable, Sequence
 from urllib.parse import quote
 
 from . import chart_reference
@@ -17,6 +17,7 @@ from .charts import (
     ChartCluster,
     ChartInventory,
     ChartInventoryError,
+    _markdown_row_values,
     _markdown_table,
     _summary_cell,
     _summary_tables,
@@ -39,7 +40,8 @@ _VALUES_PARAGRAPH = (
     "are compared with the chart's own `values.yaml`. The files are read in "
     "the order the manifest lists them, so later files win."
 )
-_CLUSTER_COLUMNS = ("Chart", "Key", "Status", "Default", "Value", "Set in")
+_CLUSTER_OVERRIDE_COLUMNS = ("Key", "Status", "Default", "Value", "Set in")
+_RECEIVED_COLUMNS = ("Chart", "Hub values", "Cluster values", "Overrides")
 _COVERAGE_NOTE = (
     "This page does not cover: Helm parameters set inside an ApplicationSet, "
     "defaults that come from a chart dependency, kustomize applications, and "
@@ -77,6 +79,35 @@ def _file_cell(path: str, sha: str) -> str:
         return _cell(_code_span(path or "-"))
     url = f"https://github.com/{OAC_APPS_REPOSITORY}/blob/{sha}/{path}"
     return _cell(f"[{_code_span(path)}]({url})")
+
+
+def _cluster_override_heading(cluster: str, chart: str) -> str:
+    return f"{cluster} — {chart} overrides"
+
+
+def _received_chart_rows(
+    cluster: ChartCluster, sha: str, rendered: set[str]
+) -> list[list[str]]:
+    local_overrides = {
+        str(entry["chart"])
+        for entry in cluster.override_charts
+        if entry["overrides"]
+    }
+    rows: list[list[str]] = []
+    for row in cluster.rows:
+        chart = str(row.get("chart") or "-")
+        markdown_row = _markdown_row_values(
+            row, sha, cluster.value_file_paths.get(chart)
+        )
+        chart_cell = _chart_cell(chart, rendered)
+        override_cell = "-"
+        if chart in local_overrides:
+            anchor = heading_id(_cluster_override_heading(cluster.name, chart))
+            override_cell = f"[overrides](#{anchor})"
+        rows.append(
+            [chart_cell, markdown_row[4], markdown_row[5], override_cell]
+        )
+    return rows
 
 
 def _source_line(sha: str) -> str:
@@ -134,34 +165,33 @@ def _summary_section(inventory: ChartInventory, rendered: set[str]) -> list[str]
     return lines
 
 
-def _cluster_rows(cluster: ChartCluster, rendered: set[str], sha: str) -> list[list[str]]:
+def _cluster_rows(
+    entry: dict[str, Any], sha: str
+) -> list[list[str]]:
     rows: list[list[str]] = []
-    for entry in cluster.override_charts:
-        chart = _chart_cell(str(entry["chart"]), rendered)
-        for row in entry["overrides"]:
-            default = (
-                "-"
-                if "default" not in row
-                else _cell(
-                    _code_span(
-                        chart_reference.truncated_default(row["default"])
-                    )
+    for row in entry["overrides"]:
+        default = (
+            "-"
+            if "default" not in row
+            else _cell(
+                _code_span(
+                    chart_reference.truncated_default(row["default"])
                 )
             )
-            rows.append(
-                [
-                    chart,
-                    _cell(_code_span(str(row["key"]))),
-                    _cell(str(row["status"])),
-                    default,
-                    _cell(
-                        _code_span(
-                            chart_reference.truncated_default(row["value"])
-                        )
+        )
+        rows.append(
+            [
+                _cell(_code_span(str(row["key"]))),
+                _cell(str(row["status"])),
+                default,
+                _cell(
+                    _code_span(
+                        chart_reference.truncated_default(row["value"])
                     ),
-                    _file_cell(str(row.get("source") or "-"), sha),
-                ]
-            )
+                ),
+                _file_cell(str(row.get("source") or "-"), sha),
+            ]
+        )
     return rows
 
 
@@ -186,7 +216,10 @@ def _cluster_note_lines(cluster: ChartCluster) -> list[str]:
     ]
 
 
-def _values_section(inventory: ChartInventory, rendered: set[str]) -> list[str]:
+def _values_section(
+    inventory: ChartInventory, rendered: set[str] | None = None
+) -> list[str]:
+    rendered = rendered or set()
     lines = [
         "## Values set for each cluster",
         "",
@@ -200,12 +233,26 @@ def _values_section(inventory: ChartInventory, rendered: set[str]) -> list[str]:
         else:
             lines.extend(
                 _markdown_table(
-                    list(_CLUSTER_COLUMNS),
-                    _cluster_rows(cluster, rendered, inventory.sha),
-                    escape_cells=False,
+                    list(_RECEIVED_COLUMNS),
+                    _received_chart_rows(cluster, inventory.sha, rendered),
                 )
             )
             lines.append("")
+            for entry in cluster.override_charts:
+                if not entry["overrides"]:
+                    continue
+                title = _cluster_override_heading(
+                    cluster.name, str(entry["chart"])
+                )
+                lines.extend([f"#### {title}", ""])
+                lines.extend(
+                    _markdown_table(
+                        list(_CLUSTER_OVERRIDE_COLUMNS),
+                        _cluster_rows(entry, inventory.sha),
+                        escape_cells=False,
+                    )
+                )
+                lines.append("")
         lines.extend(_cluster_note_lines(cluster))
         lines.append("")
     return lines
@@ -314,6 +361,7 @@ def _clean_lines(lines: Iterable[str]) -> list[str]:
 
 def _check_headings(lines: Sequence[str], from_matter: int) -> None:
     seen: set[str] = set()
+    seen_ids: set[str] = set()
     in_fence = False
     for line in lines[from_matter:]:
         if line.startswith("```"):
@@ -326,15 +374,21 @@ def _check_headings(lines: Sequence[str], from_matter: int) -> None:
             continue
         level = len(match.group(1))
         text = match.group(2).strip()
-        if level == 1 or level > 3:
+        if level == 1 or level > 4:
             raise ChartInventoryError(
-                f"page heading {text!r} must use ## or ###"
+                f"page heading {text!r} must use ##, ###, or ####"
             )
         if text in seen:
             raise ChartInventoryError(
                 f"page heading {text!r} is not unique"
             )
         seen.add(text)
+        anchor = heading_id(text)
+        if anchor in seen_ids:
+            raise ChartInventoryError(
+                f"page heading id {anchor!r} is not unique"
+            )
+        seen_ids.add(anchor)
 
 
 def render_chart_page(inventory: ChartInventory) -> str:

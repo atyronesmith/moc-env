@@ -307,9 +307,13 @@ def _headings(page):
 def _section(page, heading):
     lines = page.splitlines()
     start = lines.index(heading)
+    heading_match = re.match(r"^(#{1,6}) +", lines[start])
+    assert heading_match is not None
+    heading_level = len(heading_match.group(1))
     end = len(lines)
     for index in range(start + 1, len(lines)):
-        if re.match(r"^#{1,3} ", lines[index]):
+        match = re.match(r"^(#{1,6}) +", lines[index])
+        if match and len(match.group(1)) <= heading_level:
             end = index
             break
     return "\n".join(lines[start:end])
@@ -341,7 +345,7 @@ def _table_rows(section):
     rows = []
     in_table = False
     for line in section.splitlines():
-        if line.startswith("| Chart | Key |"):
+        if line.startswith("| Key | Status | Default | Value | Set in |"):
             in_table = True
             continue
         if in_table and line.startswith("|---"):
@@ -629,7 +633,8 @@ class ChartPageTest(unittest.TestCase):
             ),
             "cluster": (
                 "d57980fe88284b7739e71aa13b0625be07f3547d20c1c8ae5000b789b5f227c7",
-                "9d31bef3b5d818f367011ef65dcd8fb6cd785efc768d2d0fc6296c7f8fd53c99",
+                # Markdown gained links to values files and chart directories.
+                "b9c0d0bf5f848e9e4004b043c1b29e89605619d6b506e852749661a00a1589ef",
                 "f2c80ec1f3df324b04948a5690d92337ea7c1f20471b58ad1a41ca1c6e79d6c1",
             ),
             "reference": (
@@ -640,7 +645,8 @@ class ChartPageTest(unittest.TestCase):
             ),
             "overrides": (
                 "4a82e13b5c5e79479bb67e40b6d346699365ebdb5cb33f41cddd945dab7b7ba4",
-                "bf2901ca5db6fc8464dae41cee06374d1d887f2bcf39813809afc3a2effa2662",
+                # Markdown gained links to values files and chart directories.
+                "9b9accebcd19442a0776f602d13b7f637b90dd202886ff63e06ec69768a99404",
                 "9226e866968a5a92a2c799bf12812c025299e4e7af0762f6cf9ff7b54c507e4f",
             ),
         }
@@ -680,7 +686,8 @@ class ChartPageTest(unittest.TestCase):
                 "What this page does not cover",
             ],
         )
-        self.assertTrue(all(level <= 3 for level, _ in _headings(page)))
+        self.assertTrue(all(level <= 4 for level, _ in _headings(page)))
+        self.assertTrue(any(level == 4 for level, _ in _headings(page)))
 
     def test_headings_are_unique_and_anchor_targets_match_once(self) -> None:
         page = _page()
@@ -737,8 +744,8 @@ class ChartPageTest(unittest.TestCase):
     def test_override_values_are_code_spans_and_urls_stay_inside_them(self) -> None:
         page = _page()
         rows = {
-            _code_content(row[1]): row
-            for row in _table_rows(_section(page, "### demo-infra (hub)"))
+            _code_content(row[0]): row
+            for row in _table_rows(_section(page, "#### demo-infra — alpha overrides"))
         }
 
         expected = {
@@ -751,7 +758,7 @@ class ChartPageTest(unittest.TestCase):
         }
         for key, value in expected.items():
             self.assertIn(key, rows)
-            content = _code_content(rows[key][4])
+            content = _code_content(rows[key][3])
             self.assertIsNotNone(content, rows[key])
             self.assertEqual(content, value)
         self.assertNotIn("https://example.com/docs", _outside_code_and_links(page))
@@ -814,7 +821,8 @@ class ChartPageTest(unittest.TestCase):
         self.assertEqual(exit_code, 0, stderr)
         self.assertIn(
             "| `quoted` | changed | `\"false\"` | `\"true\"` | "
-            "`values/demo-infra/alpha.yaml` |",
+            f"[`values/demo-infra/alpha.yaml`](https://github.com/CCI-MOC/oac-apps/blob/"
+            f"{FakeGitHubClient.SOURCE_SHAS['CCI-MOC/oac-apps']}/values/demo-infra/alpha.yaml) |",
             markdown,
         )
         self.assertIn("| `piped` | changed | `\"none\"` | `\"left\\|right\"` |", markdown)

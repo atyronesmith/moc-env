@@ -478,7 +478,9 @@ class OverridesCommandTest(unittest.TestCase):
         self.assertIn("| Key | Status | Default | Value | Set in |", stdout)
         self.assertIn(
             "| `nodes` | changed | `[]` | `[{\"name\":\"a\"}]` | "
-            "`values/demo-infra/demo-workload0/alpha.yaml` |",
+            f"[`values/demo-infra/demo-workload0/alpha.yaml`](https://github.com/"
+            f"CCI-MOC/oac-apps/blob/{FakeGitHubClient.SOURCE_SHAS['CCI-MOC/oac-apps']}/"
+            "values/demo-infra/demo-workload0/alpha.yaml) |",
             stdout,
         )
         self.assertIn("Not compared: hosted-ingress", stdout)

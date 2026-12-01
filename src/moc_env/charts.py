@@ -52,6 +52,9 @@ class ChartCluster:
     error: str | None = None
     override_charts: tuple[dict[str, Any], ...] = ()
     not_compared: tuple[dict[str, str], ...] = ()
+    value_file_paths: dict[str, tuple[str | None, str | None]] = field(
+        default_factory=dict
+    )
 
 
 @dataclass(frozen=True)
@@ -723,18 +726,40 @@ def _row(
     application_set: str,
     feature_label: str,
 ) -> dict[str, Any]:
+    hub_values_path = f"values/{hub}/{chart}.yaml"
+    cluster_values_path = f"values/{hub}/local-cluster/{chart}.yaml"
     return {
         "chart": chart,
         "application_set": application_set,
         "placement": None,
         "feature_label": feature_label,
-        "hub_values_file": f"values/{hub}/{chart}.yaml" in tree,
-        "cluster_values_file": (
-            f"values/{hub}/local-cluster/{chart}.yaml" in tree
-        ),
+        "hub_values_file": hub_values_path in tree,
+        "cluster_values_file": cluster_values_path in tree,
         "unmet_required_values": [],
         "component": application_set == "hub-components",
     }
+
+
+def _value_file_paths(
+    rows: Sequence[dict[str, Any]], hub: str, cluster: str
+) -> dict[str, tuple[str | None, str | None]]:
+    """Retain exact values paths outside the shared chart-row dictionaries."""
+
+    paths: dict[str, tuple[str | None, str | None]] = {}
+    for row in rows:
+        chart = str(row.get("chart") or "")
+        if not chart:
+            continue
+        hub_path = f"values/{hub}/{chart}.yaml"
+        cluster_path = f"values/{hub}/{cluster}/{chart}.yaml"
+        paths.setdefault(
+            chart,
+            (
+                hub_path if row.get("hub_values_file") else None,
+                cluster_path if row.get("cluster_values_file") else None,
+            ),
+        )
+    return paths
 
 
 def _cluster_overrides(
@@ -1123,6 +1148,9 @@ def collect_chart_inventory(
                     rows=hub_rows,
                     override_charts=override_charts,
                     not_compared=not_compared,
+                    value_file_paths=_value_file_paths(
+                        hub_rows, hub, "local-cluster"
+                    ),
                 )
             )
         placements, placement_error = feature_charts.load_placements(
@@ -1174,6 +1202,7 @@ def collect_chart_inventory(
                     error=error,
                     override_charts=override_charts,
                     not_compared=not_compared,
+                    value_file_paths=_value_file_paths(rows, hub, name),
                 )
             )
 
@@ -1245,6 +1274,49 @@ def _row_values(row: dict[str, Any]) -> list[str]:
     ]
 
 
+def _github_path_url(path: str, sha: str, *, directory: bool = False) -> str:
+    kind = "tree" if directory else "blob"
+    return f"https://github.com/{OAC_APPS_REPOSITORY}/{kind}/{sha}/{path}"
+
+
+def _markdown_chart_cell(chart: str, sha: str) -> str:
+    url = _github_path_url(f"charts/{chart}", sha, directory=True)
+    return f"[{chart}]({url})"
+
+
+def _markdown_values_cell(path: str | None, sha: str) -> str:
+    if not path:
+        return "yes"
+    url = _github_path_url(path, sha)
+    return f"[yes]({url})"
+
+
+def _markdown_row_values(
+    row: dict[str, Any],
+    sha: str,
+    value_paths: tuple[str | None, str | None] | None = None,
+) -> list[str]:
+    chart = str(row.get("chart") or "-")
+    hub_path, cluster_path = value_paths or (None, None)
+    return [
+        _markdown_chart_cell(chart, sha),
+        str(row.get("application_set") or "-"),
+        str(row.get("placement") or "-"),
+        str(row.get("feature_label") or "-"),
+        (
+            _markdown_values_cell(hub_path, sha)
+            if row.get("hub_values_file")
+            else "no"
+        ),
+        (
+            _markdown_values_cell(cluster_path, sha)
+            if row.get("cluster_values_file")
+            else "no"
+        ),
+        ", ".join(row.get("unmet_required_values") or []) or "-",
+    ]
+
+
 def _text_table(rows: list[dict[str, Any]]) -> list[str]:
     rendered = [_row_values(row) for row in rows]
     widths = [
@@ -1302,7 +1374,9 @@ def _override_values(row: dict[str, Any]) -> list[str]:
     ]
 
 
-def _override_markdown_values(row: dict[str, Any]) -> list[str]:
+def _override_markdown_values(
+    row: dict[str, Any], sha: str | None = None
+) -> list[str]:
     """Render override cells as escaped Markdown code spans."""
 
     default = (
@@ -1316,12 +1390,17 @@ def _override_markdown_values(row: dict[str, Any]) -> list[str]:
         str(row.get("source") or "-"),
     )
     status = chart_reference._markdown_cell(str(row["status"]))
+    source_cell = chart_reference._markdown_cell(
+        chart_reference._code_span(source)
+        if not sha or source == "-"
+        else f"[{chart_reference._code_span(source)}]({_github_path_url(source, sha)})"
+    )
     return [
         chart_reference._markdown_cell(chart_reference._code_span(key)),
         status,
         chart_reference._markdown_cell(chart_reference._code_span(default)),
         chart_reference._markdown_cell(chart_reference._code_span(value)),
-        chart_reference._markdown_cell(chart_reference._code_span(source)),
+        source_cell,
     ]
 
 
@@ -1409,7 +1488,7 @@ def _render_overrides_markdown(inventory: ChartInventory) -> str:
                 _markdown_table(
                     list(_OVERRIDE_COLUMNS),
                     [
-                        _override_markdown_values(row)
+                        _override_markdown_values(row, inventory.sha)
                         for row in entry["overrides"]
                     ],
                     escape_cells=False,
@@ -1904,7 +1983,16 @@ def _render_cluster_markdown(inventory: ChartInventory) -> str:
             lines.extend(
                 _markdown_table(
                     list(_COLUMNS),
-                    [_row_values(row) for row in cluster.rows],
+                    [
+                        _markdown_row_values(
+                            row,
+                            inventory.sha,
+                            cluster.value_file_paths.get(
+                                str(row.get("chart") or "")
+                            ),
+                        )
+                        for row in cluster.rows
+                    ],
                 )
             )
         lines.append("")
