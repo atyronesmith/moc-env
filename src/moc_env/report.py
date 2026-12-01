@@ -760,6 +760,22 @@ def _node_pool_unknown_lines(checks: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def _unknown_reason_lines(checks: list[dict[str, Any]]) -> list[str]:
+    """Keep resource-class uncertainty explained in summaries and phase tables."""
+
+    lines: list[str] = []
+    for check in checks:
+        if (
+            check.get("id") == "workload.gpu_without_hosts"
+            and check.get("state") == "unknown"
+            and not check.get("deferred")
+        ):
+            lines.append("UNKNOWN: " + check["reason"])
+        else:
+            lines.extend(_node_pool_unknown_lines([check]))
+    return lines
+
+
 def _blocked_summary(report: dict[str, Any]) -> str | None:
     checks = report.get("checks", [])
     hub_cluster = report["environment"].get("infra_cluster")
@@ -1561,7 +1577,7 @@ def render_text(
     lines.extend(_wrap(result))
     if unknown:
         lines.append(_unknown_headline(checks))
-    lines.extend(_node_pool_unknown_lines(checks))
+    lines.extend(_unknown_reason_lines(checks))
     blocked_summary = _blocked_summary(report)
     if blocked_summary:
         lines.append(blocked_summary)
@@ -1606,7 +1622,7 @@ def render_text(
                     cell = f"{word:<7} {detail}"
                 cells.append(cell)
             lines.append(f"{label:<{phase_width}}" + "".join(f"{cell:<{cell_width}}" for cell in cells))
-            lines.extend(_node_pool_unknown_lines([
+            lines.extend(_unknown_reason_lines([
                 check for _header, scope_checks in columns for check in scope_checks
                 if check.get("phase") == phase
             ]))
@@ -2075,7 +2091,7 @@ def _markdown_phase_table(report: dict[str, Any]) -> list[str]:
                 for _header, scope_checks in columns
             ]
             rendered.append(f"| {phase} {title} | " + " | ".join(cells) + " |")
-            reasons = _node_pool_unknown_lines([
+            reasons = _unknown_reason_lines([
                 check for _header, scope_checks in columns for check in scope_checks
                 if check.get("phase") == phase
             ])
@@ -2371,7 +2387,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"# {environment['name']} — {_scope_title(scope).lower()}",
         "",
         f"**{_markdown_verdict(report)}**",
-        *_node_pool_unknown_lines(report["checks"]),
+        *_unknown_reason_lines(report["checks"]),
         "",
         _markdown_metadata(report),
         "",

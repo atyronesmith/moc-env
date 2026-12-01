@@ -1472,7 +1472,33 @@ def _workload_value_checks(
             if not gpu_enabled or gpu_hosts:
                 results.append(_result("workload.gpu_without_hosts", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "GPU configuration is consistent with the inventory.", evidence=gpu_evidence))
             else:
-                results.append(_result("workload.gpu_without_hosts", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "advisory", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "clusterLabels.massopen.cloud/feature-gpu is true, but no GPU hosts were found in the inventory.", evidence=gpu_evidence))
+                unclassified_gpu_hosts = [
+                    host for host in hosts
+                    if host.get("bm_management") == "openstack"
+                    and host.get("resource_class") is None
+                    and not infra.hardware_resource_classes.value.get(host.get("node_name"))
+                ]
+                if unclassified_gpu_hosts:
+                    gpu_evidence["unclassified_hosts"] = [
+                        host.get("node_name") or host.get("name") or "unnamed host"
+                        for host in unclassified_gpu_hosts
+                    ]
+                    count = len(unclassified_gpu_hosts)
+                    reason = (
+                        "clusterLabels.massopen.cloud/feature-gpu is true, but GPU support "
+                        f"cannot be determined: {count} OpenStack-managed "
+                        f"{'host' if count == 1 else 'hosts'} could not be classified. "
+                        + _NODE_POOL_UNKNOWN_EXPLANATION
+                    )
+                    results.append(_result(
+                        "workload.gpu_without_hosts", "workload", workload,
+                        OAC_APPS_REPOSITORY, path, "unknown", "advisory",
+                        {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"},
+                        gpu_observed, reason, evidence=gpu_evidence,
+                        next_action="Verify the hosts' resource classes in OpenStack.",
+                    ))
+                else:
+                    results.append(_result("workload.gpu_without_hosts", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "advisory", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "clusterLabels.massopen.cloud/feature-gpu is true, but no GPU hosts were found in the inventory.", evidence=gpu_evidence))
 
         placements_path = (
             f"values/{environment.infra_cluster}/local-cluster/acm-placements.yaml"

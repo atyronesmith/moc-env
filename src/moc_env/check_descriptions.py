@@ -478,7 +478,10 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
             "Reads clusterLabels.massopen.cloud/feature-gpu from the workload "
             "values file. When it is true the check passes only if at least one "
             "inventory host has gpu: true or a resource_class, flavor or "
-            "documented class containing gpu, a100 or h100."
+            "documented class containing gpu, a100 or h100. If none is identified "
+            "and an OpenStack-managed host has neither an inventory resource_class "
+            "nor a documented class, GPU support is unknown: its class is held in "
+            "OpenStack and is not recorded in the repositories."
         ),
         not_verified=(
             "GPU model, count and allocatable resources are not inspected, and "
