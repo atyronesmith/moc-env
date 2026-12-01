@@ -1483,11 +1483,11 @@ def _workload_value_checks(
                         host.get("node_name") or host.get("name") or "unnamed host"
                         for host in unclassified_gpu_hosts
                     ]
-                    count = len(unclassified_gpu_hosts)
+                    unclassified_gpu_host_count = len(unclassified_gpu_hosts)
                     reason = (
                         "clusterLabels.massopen.cloud/feature-gpu is true, but GPU support "
-                        f"cannot be determined: {count} OpenStack-managed "
-                        f"{'host' if count == 1 else 'hosts'} could not be classified. "
+                        f"cannot be determined: {unclassified_gpu_host_count} OpenStack-managed "
+                        f"{'host' if unclassified_gpu_host_count == 1 else 'hosts'} could not be classified. "
                         + _NODE_POOL_UNKNOWN_EXPLANATION
                     )
                     results.append(_result(
