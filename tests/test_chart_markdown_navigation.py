@@ -339,9 +339,9 @@ class ChartMarkdownNavigationTest(unittest.TestCase):
             source_url = f"https://github.com/{_REPOSITORY}/blob/{_SHA}/{source}"
             self.assertIn(f"[`{source}`]({source_url})", page)
             self.assertIn(f"[yes]({source_url})", page)
-            self.assertIn(f"#### {cluster} — aurora-comet overrides", page)
+            self.assertIn(f"#### aurora-comet overrides on {cluster}", page)
             self.assertIn(
-                f"#### {cluster} — aurora-comet overrides\n\n"
+                f"#### aurora-comet overrides on {cluster}\n\n"
                 "| Key | Status | Default | Value | Set in |",
                 page,
             )

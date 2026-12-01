@@ -82,7 +82,7 @@ def _file_cell(path: str, sha: str) -> str:
 
 
 def _cluster_override_heading(cluster: str, chart: str) -> str:
-    return f"{cluster} — {chart} overrides"
+    return f"{chart} overrides on {cluster}"
 
 
 def _received_chart_rows(

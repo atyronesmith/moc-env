@@ -745,7 +745,7 @@ class ChartPageTest(unittest.TestCase):
         page = _page()
         rows = {
             _code_content(row[0]): row
-            for row in _table_rows(_section(page, "#### demo-infra — alpha overrides"))
+            for row in _table_rows(_section(page, "#### alpha overrides on demo-infra"))
         }
 
         expected = {
