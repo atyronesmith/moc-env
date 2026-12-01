@@ -2,8 +2,9 @@
 
 ## Why the terminology matters
 
-Earlier `moc-env` work used **infra cluster** as a generic label for the
-cluster that hosts shared services. The clearer OpenShift terminology is:
+In today's cluster names, `-infra` means the **hub**. The **infrastructure
+cluster** role described below is a different thing. Future hubs are expected
+to be named `<env>-hub`.
 
 - **Hub cluster**: the management cluster. It runs shared services such as
   ACM and hosts the control planes for hosted clusters.
@@ -11,6 +12,10 @@ cluster that hosts shared services. The clearer OpenShift terminology is:
   plane workloads on the hub cluster.
 - **Workload cluster**: the hosted cluster from the user or application
   perspective. Its worker nodes provide the data plane where workloads run.
+- **Infrastructure cluster**: a workload cluster whose OpenShift Virtualization
+  runs the worker VMs of KubeVirt hosted clusters on the same hub. This is a
+  role, not a third kind of cluster; each KubeVirt hosted cluster remains a
+  workload cluster of that hub.
 
 In a hosted control plane deployment, the control plane and data plane are
 separate. The hub cluster runs the hosted control planes; the hosted cluster's

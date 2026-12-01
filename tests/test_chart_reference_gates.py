@@ -138,10 +138,10 @@ class ReferenceGatesTest(unittest.TestCase):
 
     def test_ungated_reference_output_is_byte_identical_to_d503c41(self) -> None:
         reference = collect_chart_inventory(UngatedReferenceClient(), include_reference=True).reference
-        # Computed with both renderer and collector loaded from d503c41.
+        # Baseline from d503c41 plus only the infrastructure-role sentence.
         expected = {
-            "text": "25c985ff96cc3d1ab2fd57f8fb4da06f49d74862c4e122366469f4af58bf23af",
-            "markdown": "5a537a8015e4137419bbdb7c711fc56e0f3eb1f2db709d455d2a445397543c0c",
+            "text": "d6a6070ed8ddd9ef009df5c05f5dc0a43a0bd94f3e21048d7a41142a1c758a82",
+            "markdown": "d8ad939cab13502e855099950381264f5a0b6e46354c6b485db6294acfe5982e",
             "json": "131da829e81510846b5b31e2836c4cf1fde91a0532bfa7dd7cf98b694ce3f7af",
         }
         for fmt, digest in expected.items():

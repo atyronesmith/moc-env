@@ -633,8 +633,9 @@ class ChartPageTest(unittest.TestCase):
                 "f2c80ec1f3df324b04948a5690d92337ea7c1f20471b58ad1a41ca1c6e79d6c1",
             ),
             "reference": (
-                "b9b92a26484d66fb1653dcbc13e63db67b2b62434e1691e37bdf1c2b76c1402d",
-                "5f8deac0e8ba9a7686ac91217d52d61c9ac37f21da46c40c303c3808d13ea520",
+                # Reference text adds only the infrastructure-role sentence.
+                "2e532aaf265e0f13e6bb540fff37be953fd67d0ddea185c4d1b45f402f4da7de",
+                "a5453878dc9a7a90737e94626c322b66358f94207ecfee850ba9213edc63851a",
                 "bf94da8ea45119d2b704984928c6e0e597abd891c3185c615425db4e22d83d79",
             ),
             "overrides": (

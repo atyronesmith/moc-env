@@ -31,7 +31,9 @@ _OPENING_PARAGRAPH = (
 _HUB_PARAGRAPH = (
     "A hub is the management cluster. Every hub receives the same fixed set "
     "of charts. The only differences between hubs are the compliance charts "
-    "and the drop-ins listed below."
+    "and the drop-ins listed below. "
+    "An infrastructure cluster is a workload cluster that also runs the worker "
+    "VMs of KubeVirt hosted clusters; it is a role, not a third kind of cluster."
 )
 _FEATURE_PARAGRAPH = (
     "A feature is an optional group of charts. A workload cluster receives a "

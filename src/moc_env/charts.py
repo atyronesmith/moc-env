@@ -92,6 +92,7 @@ class ChartInventory:
     hidden_clusters: tuple[str, ...] = ()
     test_clusters: tuple[str, ...] = ()
     gated_application_sets: tuple[str, ...] = ()
+    infrastructure_clusters: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
 
     @property
     def has_errors(self) -> bool:
@@ -1023,6 +1024,37 @@ def _select_scope(
     return hubs, workloads, scope, tuple(hidden), test_clusters
 
 
+def _infrastructure_clusters(
+    hubs: Sequence[str],
+    workloads: Mapping[str, Sequence[str]],
+    read: feature_charts.TextReader,
+) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
+    """Group the selected KubeVirt guests by infrastructure workload and hub."""
+
+    guests: dict[tuple[str, str], set[str]] = {}
+    for hub in hubs:
+        for workload in workloads.get(hub, ()):
+            text, _error = read(f"hosted-clusters/{hub}/{workload}/values.yaml")
+            try:
+                values = yaml.safe_load(text) if text is not None else None
+            except yaml.YAMLError:
+                continue
+            platform = values.get("platform") if isinstance(values, dict) else None
+            if not isinstance(platform, dict) or str(platform.get("type")).lower() != "kubevirt":
+                continue
+            kubevirt = platform.get("kubevirt")
+            secret = kubevirt.get("infraKubeConfigSecretName") if isinstance(kubevirt, dict) else None
+            if not isinstance(secret, str) or not secret.endswith("-kubeconfig"):
+                continue
+            infrastructure = secret.removesuffix("-kubeconfig")
+            if infrastructure:
+                guests.setdefault((infrastructure, hub), set()).add(workload)
+    return tuple(
+        (infrastructure, hub, tuple(sorted(names)))
+        for (infrastructure, hub), names in sorted(guests.items())
+    )
+
+
 def collect_chart_inventory(
     client: GitHubClient,
     environment: str | None = None,
@@ -1186,6 +1218,7 @@ def collect_chart_inventory(
             for application_set in application_sets
             if any(generator.gate_path is not None for generator in application_set.generator_entries)
         })),
+        infrastructure_clusters=_infrastructure_clusters(hubs, workloads, read),
     )
 
 
@@ -1535,8 +1568,13 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
         )
     )
 
+    infrastructure_tables = [SummaryTable(
+        "Infrastructure clusters",
+        ("Infrastructure cluster", "Hub", "Runs VMs for"),
+        inventory.infrastructure_clusters,
+    )] if inventory.infrastructure_clusters else []
     if not hubs:
-        return tables
+        return [*tables, *infrastructure_tables]
 
     dropins = sorted(
         {
@@ -1651,6 +1689,7 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
             ),
         )
     )
+    tables.extend(infrastructure_tables)
     tables.append(
         SummaryTable(
             "Charts not deployed by GitOps",
@@ -1928,6 +1967,7 @@ def _render_summary_json(inventory: ChartInventory) -> str:
         "Hubs": "hubs",
         "Hub groups": "hub_groups",
         "Hub add-ons": "hub_addons",
+        "Infrastructure clusters": "infrastructure_clusters",
         "Charts not deployed by GitOps": "charts_not_deployed",
     }
     tables: dict[str, Any] = {}

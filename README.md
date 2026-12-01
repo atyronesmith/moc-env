@@ -14,6 +14,14 @@ desired-state export, validation and comparison, read-only change planning,
 chart inventory and chart-value reference generation, and a filterable Markdown
 reference for every deployed `oac-apps` chart.
 
+## Cluster terms
+
+- **Hub**: runs ACM and the hosted control planes.
+- **Workload cluster**: a hosted cluster of a hub.
+- **Infrastructure cluster**: a workload cluster whose OpenShift Virtualization runs the worker VMs of KubeVirt hosted clusters on the same hub; this is a role, not a third kind of cluster.
+
+See [hub-cluster terminology](docs/hub-cluster-terminology.md) for details and naming compatibility.
+
 ## Quickstart
 
 Install the locked environment and verify the command:
@@ -156,6 +164,7 @@ without one, set a token or retry later. Downloads are not automatically retried
 - [Chart inventory and reference](docs/user-guide.md#chart-inventory-and-reference) — summary, cluster, and per-chart reference views.
 - [Roadmap](docs/roadmap.md) — milestone history and future desired-state work.
 - [Hub-cluster terminology](docs/hub-cluster-terminology.md) — hub, hosted, workload, and compatibility naming.
+- [Slack app setup](docs/slack-app-setup.md) — creating the bot app for status report publishing.
 - [Contributing](CONTRIBUTING.md) — local checks, pull-request expectations, and commit conventions.
 - [Security policy](SECURITY.md) — private vulnerability reporting and credential-handling guidance.
 
