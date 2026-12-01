@@ -467,6 +467,14 @@ report can be reproduced without recording a timestamp. Use repeatable
 `--ref REPO=REF` options, for example `--ref oac-apps=pull/246/head`, to read a
 non-default ref; the footer records the resolved commit.
 
+Use repeatable `--local REPO=PATH` options to read a checkout already on disk
+with no network access and no credential lookup, for example
+`--local oac-apps=../oac-apps`. The footer records the checkout's `HEAD`
+commit and notes uncommitted changes, while links fall back to `main` when the
+directory is not a Git checkout or `HEAD` cannot be read. Naming the same
+repository in both `--local` and `--ref` is an error. Every charts view and
+format supports `--local`; the option is not available on other commands.
+
 The page view produces a single Markdown document a reader can generate on
 demand. It has YAML front matter with the title `oac-apps charts and values by
 cluster`, no level-one heading, and four sections: which clusters get which

@@ -43,6 +43,7 @@ from .environment_cache import read_environment_cache, write_environment_cache
 from .export import render_environment_export, render_infra_export, render_workload_export, workload_cluster_name
 from .github import GitHubClient as ApiGitHubClient, GitHubError, RateLimitError
 from .github_tarball import DownloadError, new_github_client as GitHubClient, selected_backend
+from .local_repository import LocalGitHubClient
 from .model import Environment
 from .live_cli import configure_capture, configure_verify, capture_handler, verify_handler
 from .observed import discover_workload_clusters, read_apps_observation, read_chart_values_reference_observation, read_infra_observation, read_issue_observation
@@ -185,6 +186,13 @@ def _configure_charts(parser: argparse.ArgumentParser) -> None:
         default=[],
         metavar="REPO=REF",
         help="Read oac-apps at a branch or pull-request head, for example --ref oac-apps=pull/246/head",
+    )
+    parser.add_argument(
+        "--local",
+        action="append",
+        default=[],
+        metavar="REPO=PATH",
+        help="Read oac-apps from a checkout on disk without network access, for example --local oac-apps=../oac-apps",
     )
     add_credential_arguments(parser)
     add_output(
@@ -565,7 +573,41 @@ def _charts_handler(
         if not separator or not repository or not ref:
             args.parser.error("--ref must have the form REPO=REF")
         repository_refs[f"CCI-MOC/{repository}"] = ref
-    client = _new_github_client(args, _resolve_github_token(args), repository_refs)
+    local_repositories: dict[str, str] = {}
+    for local_repository in getattr(args, "local", []):
+        repository, separator, path = local_repository.partition("=")
+        if not separator or not repository or not path:
+            args.parser.error("--local must have the form REPO=PATH")
+        repository_name = f"CCI-MOC/{repository}"
+        if repository_name in repository_refs:
+            print(
+                f"moc-env: {repository} cannot be named in both --local and --ref",
+                file=sys.stderr,
+            )
+            return 2
+        local_repositories[repository_name] = path
+    for path in local_repositories.values():
+        local_path = Path(path)
+        if not local_path.exists():
+            print(
+                f"moc-env: local repository path does not exist: {path}",
+                file=sys.stderr,
+            )
+            return 2
+        if not local_path.is_dir():
+            print(
+                f"moc-env: local repository path is not a directory: {path}",
+                file=sys.stderr,
+            )
+            return 2
+    client: ApiGitHubClient
+    if local_repositories:
+        # A local oac-apps read never consults GitHub, so no token is resolved.
+        client = LocalGitHubClient(local_repositories, refs=repository_refs)
+    else:
+        client = _new_github_client(
+            args, _resolve_github_token(args), repository_refs
+        )
     output_format = args.format
     try:
         inventory = collect_chart_inventory(

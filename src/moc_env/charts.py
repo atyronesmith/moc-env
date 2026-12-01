@@ -96,6 +96,9 @@ class ChartInventory:
     test_clusters: tuple[str, ...] = ()
     gated_application_sets: tuple[str, ...] = ()
     infrastructure_clusters: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    commit_unknown: bool = False
+    dirty: bool = False
+    source_label: str | None = None
 
     @property
     def has_errors(self) -> bool:
@@ -112,13 +115,37 @@ class SummaryTable:
     extras: dict[str, dict[str, tuple[str, ...]]] = field(default_factory=dict)
 
 
-def footer(ref: str, sha: str) -> str:
+def footer(
+    ref: str,
+    sha: str,
+    *,
+    commit_unknown: bool = False,
+    dirty: bool = False,
+    source_label: str | None = None,
+) -> str:
     """Render the fixed explanatory footer for one source snapshot."""
 
+    commit = "commit unknown" if commit_unknown else sha[:7]
+    source = source_label or ref
+    line = f"Source: {OAC_APPS_REPOSITORY} @ {source} ({commit})."
+    if dirty:
+        line += " The local checkout has uncommitted changes."
     return (
         FOOTER_PREFIX
-        + f"Source: {OAC_APPS_REPOSITORY} @ {ref} ({sha[:7]})."
+        + line
         + FOOTER_SUFFIX
+    )
+
+
+def inventory_footer(inventory: ChartInventory) -> str:
+    """Render the footer for a collected inventory source."""
+
+    return footer(
+        inventory.ref,
+        inventory.sha,
+        commit_unknown=inventory.commit_unknown,
+        dirty=inventory.dirty,
+        source_label=inventory.source_label,
     )
 
 
@@ -503,6 +530,10 @@ def _collect_chart_reference(
     ref: str,
     sha: str,
     hubs: Sequence[str],
+    *,
+    commit_unknown: bool = False,
+    dirty: bool = False,
+    source_label: str | None = None,
 ) -> chart_reference.ChartReference:
     """Read every deployed chart's values and build the reference sections."""
 
@@ -696,7 +727,13 @@ def _collect_chart_reference(
     return chart_reference.ChartReference(
         ref=ref,
         sha=sha,
-        footer=source_line(ref, sha),
+        footer=source_line(
+            ref,
+            sha,
+            commit_unknown=commit_unknown,
+            dirty=dirty,
+            source_label=source_label,
+        ),
         hub_always=hub_always,
         hub_gated=hub_gated,
         hub_drop_ins=drop_ins,
@@ -710,13 +747,22 @@ def _collect_chart_reference(
     )
 
 
-def source_line(ref: str, sha: str) -> str:
+def source_line(
+    ref: str,
+    sha: str,
+    *,
+    commit_unknown: bool = False,
+    dirty: bool = False,
+    source_label: str | None = None,
+) -> str:
     """Render the source sentence shared with the other chart views."""
 
-    return (
-        f"Source: {OAC_APPS_REPOSITORY} @ {ref} ({sha[:7]})."
-        + FOOTER_SUFFIX
-    )
+    commit = "commit unknown" if commit_unknown else sha[:7]
+    source = source_label or ref
+    line = f"Source: {OAC_APPS_REPOSITORY} @ {source} ({commit})."
+    if dirty:
+        line += " The local checkout has uncommitted changes."
+    return line + FOOTER_SUFFIX
 
 
 def _row(
@@ -1212,6 +1258,24 @@ def collect_chart_inventory(
         raise ChartInventoryError(
             f"{OAC_APPS_REPOSITORY} commit could not be resolved: {exc}"
         ) from exc
+    commit_is_unknown = getattr(client, "commit_is_unknown", None)
+    checkout_is_dirty = getattr(client, "checkout_is_dirty", None)
+    source_label_for = getattr(client, "source_label", None)
+    commit_unknown = bool(
+        commit_is_unknown(OAC_APPS_REPOSITORY)
+        if callable(commit_is_unknown)
+        else False
+    )
+    dirty = bool(
+        checkout_is_dirty(OAC_APPS_REPOSITORY)
+        if callable(checkout_is_dirty)
+        else False
+    )
+    source_label = (
+        str(source_label_for(OAC_APPS_REPOSITORY))
+        if callable(source_label_for)
+        else None
+    )
     reference = None
     if include_reference:
         reference = _collect_chart_reference(
@@ -1222,6 +1286,9 @@ def collect_chart_inventory(
             client.ref_for(OAC_APPS_REPOSITORY),
             sha,
             hubs,
+            commit_unknown=commit_unknown,
+            dirty=dirty,
+            source_label=source_label,
         )
     return ChartInventory(
         ref=client.ref_for(OAC_APPS_REPOSITORY),
@@ -1248,6 +1315,9 @@ def collect_chart_inventory(
             if any(generator.gate_path is not None for generator in application_set.generator_entries)
         })),
         infrastructure_clusters=_infrastructure_clusters(hubs, workloads, read),
+        commit_unknown=commit_unknown,
+        dirty=dirty,
+        source_label=source_label,
     )
 
 
@@ -1353,7 +1423,7 @@ def _render_cluster_text(inventory: ChartInventory) -> str:
     if inventory.unrecognized:
         lines.append(_unrecognized_line(inventory))
         lines.append("")
-    lines.append(footer(inventory.ref, inventory.sha))
+    lines.append(inventory_footer(inventory))
     scope_note = _scope_note(inventory)
     if scope_note:
         lines.append(scope_note)
@@ -1462,7 +1532,7 @@ def _render_overrides_text(inventory: ChartInventory) -> str:
     if inventory.unrecognized:
         lines.append(_unrecognized_line(inventory))
         lines.append("")
-    lines.append(footer(inventory.ref, inventory.sha))
+    lines.append(inventory_footer(inventory))
     scope_note = _scope_note(inventory)
     if scope_note:
         lines.append(scope_note)
@@ -1521,7 +1591,7 @@ def _render_overrides_markdown(inventory: ChartInventory) -> str:
     if inventory.unrecognized:
         lines.append(_unrecognized_line(inventory))
         lines.append("")
-    lines.append(footer(inventory.ref, inventory.sha))
+    lines.append(inventory_footer(inventory))
     scope_note = _scope_note(inventory)
     if scope_note:
         lines.append(scope_note)
@@ -1564,7 +1634,7 @@ def _render_overrides_json(inventory: ChartInventory) -> str:
             "hidden_test_clusters": list(inventory.hidden_clusters),
             "test_clusters": list(inventory.test_clusters),
         },
-        "footer": footer(inventory.ref, inventory.sha),
+        "footer": inventory_footer(inventory),
         "scope_note": OVERRIDES_SCOPE_NOTE,
     }
     return json.dumps(document, indent=2) + "\n"
@@ -1932,7 +2002,7 @@ def _render_summary_text(inventory: ChartInventory) -> str:
     if inventory.unrecognized:
         lines.append(_unrecognized_line(inventory))
         lines.append("")
-    lines.append(footer(inventory.ref, inventory.sha))
+    lines.append(inventory_footer(inventory))
     scope_note = _scope_note(inventory)
     if scope_note:
         lines.append(scope_note)
@@ -1999,7 +2069,7 @@ def _render_cluster_markdown(inventory: ChartInventory) -> str:
     if inventory.unrecognized:
         lines.append(_unrecognized_line(inventory))
         lines.append("")
-    lines.append(footer(inventory.ref, inventory.sha))
+    lines.append(inventory_footer(inventory))
     scope_note = _scope_note(inventory)
     if scope_note:
         lines.append(scope_note)
@@ -2041,7 +2111,7 @@ def _render_summary_markdown(inventory: ChartInventory) -> str:
     if inventory.unrecognized:
         lines.append(_unrecognized_line(inventory))
         lines.append("")
-    lines.append(footer(inventory.ref, inventory.sha))
+    lines.append(inventory_footer(inventory))
     scope_note = _scope_note(inventory)
     if scope_note:
         lines.append(scope_note)
@@ -2090,7 +2160,7 @@ def _render_summary_json(inventory: ChartInventory) -> str:
             "hidden_test_clusters": list(inventory.hidden_clusters),
             "test_clusters": list(inventory.test_clusters),
         },
-        "footer": footer(inventory.ref, inventory.sha),
+        "footer": inventory_footer(inventory),
     }
     return json.dumps(document, indent=2) + "\n"
 
@@ -2163,7 +2233,7 @@ def render_chart_inventory(
                 "hidden_test_clusters": list(inventory.hidden_clusters),
                 "test_clusters": list(inventory.test_clusters),
             },
-            "footer": footer(inventory.ref, inventory.sha),
+            "footer": inventory_footer(inventory),
         }
         return json.dumps(document, indent=2) + "\n"
     if format == "markdown":

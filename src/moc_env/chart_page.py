@@ -110,9 +110,27 @@ def _received_chart_rows(
     return rows
 
 
-def _source_line(sha: str) -> str:
-    url = f"https://github.com/{OAC_APPS_REPOSITORY}/commit/{sha}"
-    return f"Source: {OAC_APPS_REPOSITORY} at [{sha[:7]}]({url})."
+def _source_line(
+    sha: str,
+    *,
+    commit_unknown: bool = False,
+    dirty: bool = False,
+    source_label: str | None = None,
+) -> str:
+    if source_label is not None:
+        commit = "commit unknown" if commit_unknown else sha[:7]
+        line = f"Source: {OAC_APPS_REPOSITORY} @ {source_label} ({commit})."
+        if dirty:
+            line += " The local checkout has uncommitted changes."
+        return line
+    if commit_unknown:
+        line = f"Source: {OAC_APPS_REPOSITORY} at commit unknown."
+    else:
+        url = f"https://github.com/{OAC_APPS_REPOSITORY}/commit/{sha}"
+        line = f"Source: {OAC_APPS_REPOSITORY} at [{sha[:7]}]({url})."
+    if dirty:
+        line += " The local checkout has uncommitted changes."
+    return line
 
 
 def _summary_section(inventory: ChartInventory, rendered: set[str]) -> list[str]:
@@ -403,7 +421,12 @@ def render_chart_page(inventory: ChartInventory) -> str:
     body: list[str] = [
         _INTRO,
         "",
-        _source_line(inventory.sha),
+        _source_line(
+            inventory.sha,
+            commit_unknown=inventory.commit_unknown,
+            dirty=inventory.dirty,
+            source_label=inventory.source_label,
+        ),
         "",
         *_summary_section(inventory, rendered),
         *_values_section(inventory, rendered),
