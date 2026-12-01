@@ -418,12 +418,12 @@ Not verified: The address is not checked against other clusters here (see worklo
 
 Source: CCI-MOC/oac-apps · [`hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml`](https://github.com/CCI-MOC/oac-apps/blob/main/hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml) @ main (3333333)
 
-Verifies: Reads ingress.poolAddress from hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml and requires a parseable IP address or CIDR. The check passes when the address is outside the hub machine network `10.20.26.0/23` and inside the subnet4 `10.20.28.0/24` of the ansible-switches VLAN `BU-IST-DEMO-WORKLOAD0`.
+Verifies: Reads ingress.poolAddress from hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml and requires a parseable IP address or CIDR. The check passes when the address is outside the hub machine network `10.20.26.0/23` and inside the subnet `10.20.28.0/24` supplied by VLAN BU-IST-DEMO-WORKLOAD0.
 Not verified: Address availability, MetalLB runtime allocation and the switch configuration itself are not verified.
 
 | Field | Expected | Observed |
 |---|---|---|
-| `ingress.poolAddress` | `outside 10.20.26.0/23 and inside 10.20.28.0/24` | `10.20.28.10` |
+| `ingress.poolAddress` | `outside 10.20.26.0/23 and inside 10.20.28.0/24 (VLAN BU-IST-DEMO-WORKLOAD0)` | `10.20.28.10` |
 
 </details>
 

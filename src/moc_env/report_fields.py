@@ -115,9 +115,17 @@ def field_rows(check: dict[str, Any]) -> list[list[Any]]:
         return [["services.APIServer.ipAddress", f"inside {expected_map.get('machine_network')}", actual]]
     if check_id == "workload.ingress_address_network":
         network = expected_map.get("machine_network")
-        subnet = expected_map.get("vlan_subnet")
+        subnet = expected_map.get("network_subnet") or expected_map.get("vlan_subnet")
+        source = expected_map.get("network_source")
+        if not source and expected_map.get("vlan_name"):
+            source = f"VLAN {expected_map['vlan_name']}"
         requirement = f"outside {network}"
-        requirement += f" and inside {subnet}" if subnet else "; no matching workload VLAN"
+        if subnet:
+            requirement += f" and inside {subnet}"
+            if source:
+                requirement += f" ({source})"
+        else:
+            requirement += "; no matching workload network found"
         return [["ingress.poolAddress", requirement, actual]]
     if check_id == "workload.dns_base_domain":
         domains = expected_map.get("domains") or list(dict.fromkeys(

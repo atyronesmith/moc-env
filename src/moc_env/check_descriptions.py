@@ -47,6 +47,8 @@ class DescriptionContext:
     workload_redirect_uri: str = ""
     workload_client_secret_name: str = ""
     hcp_external_domain_defaulted: bool = False
+    network_source: str | None = None
+    network_subnet: str | None = None
 
 
 CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
@@ -585,6 +587,8 @@ def _context_for(check, context: DescriptionContext) -> DescriptionContext:
             or context.machine_network,
             vlan_name=expected.get("vlan_name") or context.vlan_name,
             vlan_subnet=expected.get("vlan_subnet") or context.vlan_subnet,
+            network_source=expected.get("network_source"),
+            network_subnet=expected.get("network_subnet"),
         )
     elif check.id == "workload.api_address_network":
         updates["machine_network"] = (
@@ -655,6 +659,11 @@ def _values(check_id: str, context: DescriptionContext) -> dict[str, str]:
 
 
 def _vlan_clause(context: DescriptionContext, workload: str) -> str:
+    if context.network_source and context.network_subnet:
+        return (
+            f"the subnet `{context.network_subnet}` supplied by "
+            f"{context.network_source}"
+        )
     if context.vlan_name and context.vlan_subnet:
         return (
             f"the subnet4 `{context.vlan_subnet}` of the ansible-switches VLAN "
@@ -666,6 +675,9 @@ def _vlan_clause(context: DescriptionContext, workload: str) -> str:
             f"that matches {workload}"
         )
     return (
-        "the subnet4 of the ansible-switches VLAN that matches "
-        f"{workload} (no VLAN matched in this run)"
+        f"the workload network for {workload}, resolved first by VLAN name, "
+        "then by documented VLAN ID in oac-infra "
+        "docs/hardware-and-network-configuration.md, then by the exact "
+        "locals.networks key's own cidr in oac-infra infra/networks.tf "
+        "(no matching workload network was found in this run)"
     )

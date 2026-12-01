@@ -12,6 +12,7 @@ import yaml
 from .github import GitHubClient, GitHubError
 from .charts import workload_directories
 from .model import Environment
+from .workload_networks import parse_documented_vlans
 from .repositories import (
     MOC_ISSUES_REPOSITORY,
     MOC_KEYCLOAK_REPOSITORY,
@@ -493,6 +494,7 @@ class InfraObservation:
     workload_clusters: tuple[str, ...]
     hub_inventory: HubInventoryObservation
     hub_variables: HubVariablesObservation
+    documented_vlans: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def read_infra_observation(
@@ -536,11 +538,14 @@ def read_infra_observation(
         "read hardware documentation for documented resource classes",
         HARDWARE_NETWORK_DOC_PATH,
     )
-    hardware_doc_text = (
-        client.get_file(OAC_INFRA_REPOSITORY, HARDWARE_NETWORK_DOC_PATH)
-        if HARDWARE_NETWORK_DOC_PATH in tree
-        else None
-    )
+    try:
+        hardware_doc_text = (
+            client.get_file(OAC_INFRA_REPOSITORY, HARDWARE_NETWORK_DOC_PATH)
+            if HARDWARE_NETWORK_DOC_PATH in tree
+            else None
+        )
+    except GitHubError:
+        hardware_doc_text = None
     hardware_resource_classes = parse_hardware_resource_classes(
         hardware_doc_text or ""
     )
@@ -676,6 +681,7 @@ def read_infra_observation(
         workload_clusters=workload_clusters,
         hub_inventory=hub_observation,
         hub_variables=variables_observation,
+        documented_vlans=parse_documented_vlans(hardware_doc_text or ""),
     )
 
 

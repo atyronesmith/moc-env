@@ -20,6 +20,7 @@ from .observed import (
     is_kubevirt_hosted,
 )
 from . import feature_charts
+from .workload_networks import ESI_NETWORKS_PATH, parse_esi_networks
 from .repositories import (
     ANSIBLE_SWITCHES_REPOSITORY,
     EVERPURE_REPOSITORY,
@@ -136,6 +137,7 @@ def _unknown(
     path: str,
     reason: str,
     expected: Any,
+    actual: Any = None,
 ) -> CheckResult:
     return CheckResult(
         id=check_id,
@@ -149,7 +151,7 @@ def _unknown(
         state="unknown",
         severity="advisory",
         expected=expected,
-        actual=None,
+        actual=actual,
         reason=reason,
         evidence={"error": reason},
         url=github_url(repository, path),
@@ -234,7 +236,7 @@ _NEXT_ACTION = {
     "workload.identity_provider": "Re-enable oauth.mocsso.enabled or add the Keycloak OIDC client in moc-keycloak first.",
     "hub.moc_dns_records": "Add or correct api, api-int, and *.apps records in moc-dns.",
     "workload.api_address_network": "Move services.APIServer.ipAddress into the hub machine network.",
-    "workload.ingress_address_network": "Move ingress.poolAddress outside the hub machine network and into the workload VLAN.",
+    "workload.ingress_address_network": "Move ingress.poolAddress outside the hub machine network and into the workload network.",
     "workload.address_uniqueness": "Assign addresses that are not used by another cluster.",
     "workload.address_internal_duplicates": "Assign distinct addresses to the workload's own address fields.",
     "workload.dns_base_domain": "Use dns.records hostnames under the hub baseDomain.",
@@ -714,6 +716,48 @@ def _workload_vlan(vlans: list[Any], workload: str) -> dict[str, Any] | None:
     return None
 
 
+def _workload_network(
+    vlans: list[Any],
+    workload: str,
+    documented_vlans: dict[str, dict[str, Any]],
+    esi_networks: dict[str, str],
+) -> dict[str, Any] | None:
+    """Resolve by existing VLAN name rules, documented VLAN ID, then ESI key."""
+
+    vlan = _workload_vlan(vlans, workload)
+    documented = None
+    if vlan is None:
+        documented = documented_vlans.get(workload.upper().replace(" ", "-"))
+        if documented:
+            vlan = next((
+                item for item in vlans
+                if isinstance(item, dict)
+                and str(item.get("id")) == str(documented["id"])
+            ), None)
+    if vlan is not None:
+        source = f"VLAN {vlan.get('name')}"
+        network = {
+            "vlan_name": vlan.get("name"),
+            "vlan_subnet": vlan.get("subnet4"),
+            "network_subnet": vlan.get("subnet4"),
+            "network_source": source,
+        }
+        if documented:
+            network.update(
+                network_source=source + f" (VLAN {documented['id']} from "
+                f"oac-infra {HARDWARE_NETWORK_DOC_PATH})",
+                documented_cidr=documented["cidr"],
+                vlan_id=documented["id"],
+            )
+        return network
+    if workload in esi_networks:
+        return {
+            "network_subnet": esi_networks[workload],
+            "network_source": f"network {workload} from oac-infra {ESI_NETWORKS_PATH}",
+        }
+    return None
+
+
 def _oac_apps_tree(
     client: GitHubClient, progress: ProgressCallback | None
 ) -> tuple[dict[str, dict[str, Any]] | None, str | None]:
@@ -1037,6 +1081,16 @@ def _workload_value_checks(
         and isinstance(vlans_data, dict)
         and isinstance(vlans_data.get("vlans"), list)
     )
+    esi_networks: dict[str, str] = {}
+    try:
+        if ESI_NETWORKS_PATH in client.get_tree(OAC_INFRA_REPOSITORY):
+            networks_text, _ = _read_file(
+                client, OAC_INFRA_REPOSITORY, ESI_NETWORKS_PATH, progress
+            )
+            esi_networks = parse_esi_networks(networks_text or "")
+    except GitHubError:
+        pass
+    documented_vlans = getattr(infra, "documented_vlans", {})
 
     all_values: dict[str, dict[str, Any]] = {}
     values_parse_errors: list[str] = []
@@ -1105,29 +1159,36 @@ def _workload_value_checks(
             results.append(_result("workload.api_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected, api_ip, "The API address is not inside the hub machine network."))
 
         if not is_kubevirt_hosted(apps, environment.infra_cluster, workload):
-            if not vlans_available:
-                results.append(_unknown("workload.ingress_address_network", "workload", workload, ANSIBLE_SWITCHES_REPOSITORY, ANSIBLE_SWITCHES_VLANS, vlans_error or vlans_parse or "vlans.yaml does not contain a vlans list.", {}))
+            pool = _nested(values, ("ingress", "poolAddress"))
+            network = _workload_network(vlans, workload, documented_vlans, esi_networks)
+            expected_pool = {
+                "poolAddress": pool,
+                "machine_network": machine_network,
+                "vlan_name": None,
+                "vlan_subnet": None,
+                **(network or {}),
+            }
+            if not vlans_available and network is None:
+                results.append(_unknown("workload.ingress_address_network", "workload", workload, ANSIBLE_SWITCHES_REPOSITORY, ANSIBLE_SWITCHES_VLANS, vlans_error or vlans_parse or "vlans.yaml does not contain a vlans list.", expected_pool, actual=pool))
             else:
-                pool = _nested(values, ("ingress", "poolAddress"))
-                vlan = _workload_vlan(vlans, workload)
-                expected_pool = {
-                    "poolAddress": pool,
-                    "machine_network": machine_network,
-                    "vlan_name": vlan.get("name") if vlan else None,
-                    "vlan_subnet": vlan.get("subnet4") if vlan else None,
-                }
                 if pool is None:
                     results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "missing", "blocking", expected_pool, None, "The ingress pool address is absent from ingress.poolAddress."))
                 elif not _is_address_or_interface(pool):
                     results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, f"The ingress pool address {pool!r} is not a valid IP address or interface."))
-                elif vlan is None:
-                    results.append(_unknown("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, f"No VLAN matched {workload}, so ingress pool address membership could not be checked.", expected_pool))
+                elif network is None:
+                    results.append(_unknown("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, f"No VLAN matched {workload} and no matching workload network was found in oac-infra documentation or {ESI_NETWORKS_PATH}, so ingress pool address membership could not be checked.", expected_pool, actual=pool))
                 else:
-                    vlan_reason = f" Selected VLAN {vlan['name']} ({vlan.get('subnet4')})."
-                    if not _address_in(pool, machine_network) and _address_in(pool, vlan.get("subnet4")):
-                        results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", expected_pool, pool, "The ingress pool address is on the expected network." + vlan_reason))
+                    network_reason = f" Selected {network['network_source']} ({network['network_subnet']})."
+                    if "documented_cidr" in network and network["documented_cidr"] != network["network_subnet"]:
+                        network_reason += (
+                            f" Documentation lists CIDR {network['documented_cidr']}; "
+                            f"using vlans.yaml subnet4 {network['network_subnet']}."
+                        )
+                    evidence = {"network_source": network["network_source"]}
+                    if not _address_in(pool, machine_network) and _address_in(pool, network["network_subnet"]):
+                        results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", expected_pool, pool, "The ingress pool address is on the expected network." + network_reason, evidence=evidence))
                     else:
-                        results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, "The ingress pool address is on the wrong network." + vlan_reason))
+                        results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, "The ingress pool address is on the wrong network." + network_reason, evidence=evidence))
 
         hostnames = [record.get("hostname") for record in (_nested(values, ("dns", "records")) or []) if isinstance(record, dict)]
         external_domain = effective_hcp_external_domain(hub_values_file)
