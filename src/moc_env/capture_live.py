@@ -243,8 +243,9 @@ def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
             values = yaml.safe_load(client.get_file(APPS, path))
         except (OSError, ValueError, GitHubError, yaml.YAMLError):
             return unverified(f"declared API address unavailable: {path}")
-        if live_ip := _ip_address(live_host):
-            return unverified(f"declared hub API address is a DNS name, not an IP: {path}")
+        if _ip_address(live_host):
+            return unverified(
+                f"live API host is an IP address ({live_host}) while the declaration at {path} gives a DNS name")
         api_name = _dns_name(_nested(values, ("clusterAPIDomainName",)))
         cluster_domain = _dns_name(_nested(values, ("clusterDomain",)))
         hub_candidates = [api_name] if api_name else ([f"api.{cluster_domain}"] if cluster_domain else [])

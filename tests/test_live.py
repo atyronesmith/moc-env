@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from moc_env import cli
@@ -21,9 +22,36 @@ from moc_env.live_cli import _default_capture_output
 from moc_env.verify_live import (LocalRepositories, Snapshot, _quantity, render_live_report,
                                  _chart_visibility, _templates, verify_live, APPS)
 
+from test_inventory_inheritance import AuroraInventoryClient
+
 FIXTURES = Path(__file__).parent / "fixtures/live"
 REPOS = FIXTURES / "repos"
 WORKLOAD0 = FIXTURES / "workload0"
+
+AURORA_HUB = "aurora-lab-infra"
+
+
+def aurora_hub_inventory(hosts):
+    return {"all": {"children": {"aurora-hub": {"vars": {"cluster": AURORA_HUB}, "hosts": hosts}}}}
+
+
+def aurora_nodes(*names):
+    return [{"metadata": {"name": name}} for name in names]
+
+
+def aurora_hub_report(document, nodes):
+    snapshot = SimpleNamespace(
+        manifest={"scope": "hub", "hub": AURORA_HUB, "timestamp": "2026-12-02T12:00:00+00:00"},
+        read=lambda key: (nodes if key == "nodes" else [], ""),
+    )
+    charts = SimpleNamespace(
+        clusters=[SimpleNamespace(kind="hub", name=AURORA_HUB, error="", rows=[], value_file_paths={})],
+        sha="1" * 40,
+    )
+    with (patch("moc_env.verify_live.Snapshot", return_value=snapshot),
+          patch("moc_env.verify_live.collect_chart_inventory", return_value=charts)):
+        return verify_live(AuroraInventoryClient(document), "aurora-lab", None,
+                           Path("aurora-snapshot"), hub=AURORA_HUB)
 
 
 class VerifyLiveTest(unittest.TestCase):
@@ -268,6 +296,55 @@ class VerifyLiveTest(unittest.TestCase):
             for details in group["hosts"].values():
                 self.assertEqual(set(details), {"node_name"})
                 self.assertEqual(details["node_name"], details["node_name"].upper())
+
+
+class HubNodesTest(unittest.TestCase):
+    def test_hub_inventory_total_and_each_host_match_the_snapshot(self):
+        document = aurora_hub_inventory({
+            "aurora-controller-0": {"node_name": "aurora-node-0"},
+            "aurora-controller-1": {"node_name": "aurora-node-1"},
+        })
+        report = aurora_hub_report(document, aurora_nodes("aurora-node-0", "aurora-node-1"))
+        rows = report["sections"]["Nodes"]
+        total = next(row for row in rows if row["name"] == "inventory total")
+        self.assertEqual((total["verdict"], total["declared"], total["live"]), ("match", 2, 2))
+        self.assertEqual({row["name"] for row in rows[1:]}, {
+            "aurora-node-0 (aurora-controller-0)", "aurora-node-1 (aurora-controller-1)"})
+        self.assertTrue(all(row["verdict"] == "match" for row in rows))
+
+    def test_hub_declared_host_missing_from_snapshot_is_drift_and_named(self):
+        document = aurora_hub_inventory({
+            "aurora-controller-0": {"node_name": "aurora-node-0"},
+            "aurora-controller-1": {"node_name": "aurora-node-1"},
+        })
+        report = aurora_hub_report(document, aurora_nodes("aurora-node-0"))
+        total = next(row for row in report["sections"]["Nodes"] if row["name"] == "inventory total")
+        missing = next(row for row in report["sections"]["Nodes"]
+                       if row["name"] == "aurora-node-1 (aurora-controller-1)")
+        self.assertEqual(total["verdict"], "drift")
+        self.assertEqual((missing["verdict"], missing["live"]), ("drift", "missing"))
+
+    def test_hub_live_node_not_in_inventory_is_drift(self):
+        document = aurora_hub_inventory({
+            "aurora-controller-0": {"node_name": "aurora-node-0"},
+        })
+        report = aurora_hub_report(document, aurora_nodes("aurora-node-0", "aurora-node-extra"))
+        extra = next(row for row in report["sections"]["Nodes"] if row["name"] == "aurora-node-extra")
+        self.assertEqual((extra["verdict"], extra["declared"], extra["live"]),
+                         ("drift", "not in inventory", "present"))
+        total = next(row for row in report["sections"]["Nodes"] if row["name"] == "inventory total")
+        self.assertEqual(total["verdict"], "drift")
+
+    def test_hub_without_cluster_group_is_one_unverifiable_row_naming_the_group(self):
+        document = {"all": {"children": {"aurora-sibling": {
+            "vars": {"cluster": "aurora-lab-workload1"},
+            "hosts": {"aurora-sibling-0": {"node_name": "aurora-node-9"}},
+        }}}}
+        rows = aurora_hub_report(document, aurora_nodes("aurora-node-9"))["sections"]["Nodes"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["verdict"], "unverifiable")
+        self.assertIn(AURORA_HUB, rows[0]["detail"])
+        self.assertFalse(any(row["verdict"] == "match" for row in rows))
 
 
 class CaptureLiveTest(unittest.TestCase):

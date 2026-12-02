@@ -332,14 +332,15 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
     emit("section", section="Nodes")
     nodes, node_error = snapshot.read("nodes")
     live_nodes = {obj["metadata"]["name"].casefold(): obj["metadata"]["name"] for obj in nodes or []}
-    if hub is not None:
-        sections["Nodes"].append(_row("live nodes", "unverifiable" if node_error else "match",
-            None, None if node_error else len(live_nodes), node_error))
-    else:
-        hosts_text = client.get_file(INFRA, "infra/inventory/00hosts.yaml")
-        hosts = find_cluster_hosts(yaml.safe_load(hosts_text), workload or "")
-        if hosts is None:
+    cluster_name = hub if hub is not None else workload or ""
+    hosts_text = client.get_file(INFRA, "infra/inventory/00hosts.yaml")
+    hosts = find_cluster_hosts(yaml.safe_load(hosts_text), cluster_name)
+    if hosts is None:
+        if hub is None:
             raise ValueError(f"no inventory cluster group for {workload}")
+        sections["Nodes"].append(_row("inventory total", "unverifiable", None,
+            None if node_error else len(live_nodes), f"no inventory cluster group for {cluster_name}"))
+    else:
         declared_nodes = {host["node_name"].casefold(): host for host in hosts if host.get("node_name")}
         missing = sorted(set(declared_nodes) - set(live_nodes))
         extra = sorted(set(live_nodes) - set(declared_nodes))

@@ -174,6 +174,19 @@ class HcpExternalDomainTest(unittest.TestCase):
         _verify_identity(manifest, client, ENVIRONMENT, None, HUB, False)
         self.assertTrue(manifest["identity_verified"])
 
+    def test_capture_hub_identity_rejects_ip_live_host_against_dns_declaration(self):
+        client = AuroraInventoryClient(inventory())
+        path = f"values/{HUB}/local-cluster/cluster-certificates.yaml"
+        client.files[OAC_APPS_REPOSITORY][path] = yaml.safe_dump(
+            {"clusterDomain": "hub.example.test"})
+        manifest = {"api_url": "https://203.0.113.10:6443"}
+        with self.assertRaises(CaptureError) as raised:
+            _verify_identity(manifest, client, ENVIRONMENT, None, HUB, False)
+        message = str(raised.exception)
+        self.assertIn("203.0.113.10", message)
+        self.assertIn("DNS name", message)
+        self.assertIn(path, message)
+
     def test_capture_hub_identity_fails_closed_when_declaration_is_missing(self):
         client = AuroraInventoryClient(inventory())
         manifest = {"api_url": "https://api.hub.example.test:6443"}
