@@ -1504,16 +1504,21 @@ def _detail_section(check: dict[str, Any]) -> list[str]:
             continuation_indent=2,
         ),
         "",
-        f"  Source: {check['repository']} · {check['path']} @ {check['ref']} ({short_sha})",
+        *_wrap(
+            f"Source: {check['repository']} · {check['path']} @ {check['ref']} ({short_sha})",
+            0,
+            width=104,
+            continuation_indent=2,
+        ),
     ]
     management = _management_summary(check)
     if management:
-        lines.extend(_wrap(management, 2))
+        lines.extend(_wrap(management, 0, width=104, continuation_indent=2))
     verifies, not_verified, input_heading = _agent_input_descriptions(check)
     if verifies:
-        lines.extend(_wrap(f"Verifies: {verifies}", 2))
+        lines.extend(_wrap(f"Verifies: {verifies}", 0, width=104, continuation_indent=2))
     if not_verified:
-        lines.extend(_wrap(f"Not verified: {not_verified}", 2))
+        lines.extend(_wrap(f"Not verified: {not_verified}", 0, width=104, continuation_indent=2))
     if check.get("id") == "workload.agent_labels_inputs":
         lines.extend(["", f"  {input_heading}"])
     if check.get("id", "").endswith(".inventory"):

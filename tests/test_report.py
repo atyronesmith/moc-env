@@ -149,6 +149,21 @@ class ReportRenderingTest(unittest.TestCase):
         self.assertNotRegex(ledger, r"\n\s+value\s+")
         self.assertIn("(advisory)", rendered)
 
+    def test_detail_titles_and_metadata_labels_start_at_the_left_margin(self) -> None:
+        first = self.report["checks"][0]
+        second = {**first, "check": "second fixture check", "id": "hub.second_check"}
+        rendered = render_text({**self.report, "checks": [first, second]}, details=True)
+        ledger = rendered.split("DETAILED CHECKS", 1)[1].splitlines()
+        titles = [
+            line for line in ledger
+            if line.startswith(("OK:", "FAIL:", "WARNING:", "BLOCKED:", "UNKNOWN:"))
+        ]
+
+        self.assertEqual(len(titles), 2)
+        self.assertTrue(any(line.startswith("  ") for line in ledger))
+        self.assertTrue(any(line.startswith("Source: ") for line in ledger))
+        self.assertFalse(any(line.startswith("  Source: ") for line in ledger))
+
     def test_text_table_wraps_wide_cells_without_breaking_cidrs(self) -> None:
         long_path = (
             "values/bu-ist-demo-infra/local-cluster/"
