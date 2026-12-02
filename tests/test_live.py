@@ -10,14 +10,16 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
 from moc_env import cli
 from moc_env.capture_live import (LOGIN_MESSAGE, CaptureError, REQUIRED,
                                   capture_live, native_resources)
+from moc_env.live_cli import _default_capture_output
 from moc_env.verify_live import (LocalRepositories, Snapshot, _quantity, render_live_report,
-                                 verify_live)
+                                 _chart_visibility, _templates, verify_live, APPS)
 
 FIXTURES = Path(__file__).parent / "fixtures/live"
 REPOS = FIXTURES / "repos"
@@ -107,6 +109,14 @@ class VerifyLiveTest(unittest.TestCase):
         row = self.row("Charts", "dns-operator-config")
         self.assertEqual(row["verdict"], "unverifiable")
         self.assertIn("dnses.operator.openshift.io: Forbidden", row["detail"])
+
+    def test_forbidden_only_visibility_is_distinguished_from_other_gaps(self):
+        snapshot = Snapshot(self.snapshot)
+        tree = self.client.get_tree(APPS)
+        detail, only_forbidden = _chart_visibility(
+            snapshot, _templates(self.client, tree, "dns-operator-config"))
+        self.assertTrue(only_forbidden)
+        self.assertIn("dnses.operator.openshift.io: Forbidden", detail)
 
     def test_pod_4356_restarts_is_grouped_under_node(self):
         row = self.row("Health", "node-a07")
@@ -351,6 +361,24 @@ class CaptureLiveTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(stderr.getvalue(), LOGIN_MESSAGE + "\n")
         self.assertFalse(self.output.exists())
+
+    def test_capture_out_is_optional(self):
+        stderr = io.StringIO()
+        with patch.dict(os.environ, {"PATH": ""}), contextlib.redirect_stderr(stderr):
+            code = cli.main(["capture-live", "test-env", "--hub"])
+        self.assertEqual(code, 2)
+        self.assertEqual(stderr.getvalue(), LOGIN_MESSAGE + "\n")
+
+    def test_default_capture_path_uses_scope_date_and_seconds_from_midnight(self):
+        moment = datetime(2026, 12, 2, 18, 13, 36)
+        self.assertEqual(
+            _default_capture_output("bu-ist-demo", True, moment),
+            Path.cwd() / "snapshots" / "bu-ist-demo-hub-2026-12-02-65616",
+        )
+        self.assertEqual(
+            _default_capture_output("bu-ist-demo", False, moment),
+            Path.cwd() / "snapshots" / "bu-ist-demo-workload-2026-12-02-65616",
+        )
 
     def test_expired_session_never_logs_in_or_refreshes(self):
         with (patch("shutil.which", return_value="/fixture/oc"),

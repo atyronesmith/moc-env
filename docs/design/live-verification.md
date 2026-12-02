@@ -4,16 +4,19 @@
 
 Existing commands remain repository-only. The opt-in `capture-live` command is
 the only cluster boundary; `verify-live` never invokes oc or contacts a cluster.
-Environment/workload arguments select declarations, not a different oc context.
-Full names and `workloadN` suffixes both work, including multiple workloads.
-Both commands resolve workloads from declared inventory, using the same resolver
-as status; an unknown workload lists the known workload clusters and exits 2.
+Environment arguments select declarations, not a different oc context. The
+scope is either one workload or the environment's hub, selected with
+`--workload` or `--hub`. Full workload names and `workloadN` suffixes both
+work, including multiple workloads. The workload resolver is the same one used
+by status; an unknown workload lists the known workload clusters and exits 2.
 
 ```sh
 uv run --locked moc-env capture-live test-env --workload workload0 \
   --out /private/tmp/synthetic-snapshot --repository-root tests/fixtures/live/repos
 uv run --locked moc-env verify-live test-env --workload workload0 \
   --snapshot /private/tmp/synthetic-snapshot --repository-root tests/fixtures/live/repos
+uv run --locked moc-env capture-live test-env --hub \
+  --out /private/tmp/synthetic-hub-snapshot --repository-root tests/fixtures/live/repos
 ```
 
 `capture-live` reads the current oc cluster; the example requires an appropriate
@@ -21,6 +24,10 @@ synthetic cluster session. `verify-live` is an offline snapshot comparison: it
 never reads live cluster state. Use `--repository-root` for entirely local
 declarations, or `--offline` for cached GitHub declarations without network
 access. Without either option, it may fetch declarations from GitHub.
+
+When `--out` is omitted, capture creates
+`./snapshots/<environment>-<hub|workload>-YYYY-MM-DD-<seconds-since-midnight>`
+using the local timezone. The `snapshots/` directory is ignored by Git.
 
 Snapshots of real clusters must be kept outside this repository. They can
 contain identifying cluster, user, node, namespace, and object names even though
@@ -64,7 +71,9 @@ Unresolvable/excluded kinds are recorded and cannot establish absence.
 
 Identity is read with `oc get users.user.openshift.io '~' -o json`; the API URL
 comes from Infrastructure status, not credential files. Every request has
-`--request-timeout=30s`. The CRD list is requested once and reused in memory.
+`--request-timeout=30s`; the CRD inventory gets 120 seconds because it is much
+larger than the selected kind lists. The CRD list is requested once and reused
+in memory.
 Before any snapshot write, a DNS API URL host is compared with the chart-derived
 `api-internal-<clusterName>.<hcpInternalDomain>` and
 `api-external-<clusterName>.<hcpExternalDomain>` names. The domains come from
@@ -78,6 +87,12 @@ If the live host is an IP address instead, compare it only with that workload's
 No match produces a one-line error listing the live host and every declared
 candidate, exits 2, and leaves the output untouched. Host matching ignores case,
 a trailing dot, and the port; it performs no DNS lookup.
+For a hub, the declared candidate is `clusterAPIDomainName`, or
+`api.<clusterDomain>`, from `values/<hub>/local-cluster/cluster-certificates.yaml`.
+Hub capture fails closed when that declaration cannot be read or the live API
+host cannot be derived; `--skip-identity-check` is the explicit unverified
+override. Workload capture keeps the existing behavior that records an
+unverified identity and continues when its declarations are unreadable.
 Unreadable Infrastructure or unavailable/invalid declared names or addresses allows
 capture with `identity_verified: false` and `identity_reason` in the manifest.
 If unreadable hosted-cluster values also prevent chart discovery, capture keeps
@@ -147,6 +162,12 @@ JSON retains structured evidence. Common CLI helpers handle formats, extension
 inference, and output. A wrong-workload snapshot yields a one-line error and
 exit 2 before chart comparisons. Other runs exit 0 for match/expected-absent only,
 1 for drift/unverifiable, and 2 for invalid inputs or failed repository reads.
+Hub verification adds a `forbidden` verdict for charts whose only blocked
+evidence is RBAC-forbidden. That verdict is reported in RESULTS and JSON but
+does not change the exit code, because permissions may be granted later. It
+never counts as `match`; missing, invalid, or otherwise unreadable evidence stays
+`unverifiable` and remains non-clean. Workload verification keeps the stricter
+existing behavior and reports forbidden evidence as `unverifiable`.
 
 ## Synthetic offline fixtures
 

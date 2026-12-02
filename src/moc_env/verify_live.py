@@ -23,6 +23,7 @@ APPS = "CCI-MOC/oac-apps"
 INFRA = "CCI-MOC/oac-infra"
 TRACKING = "argocd.argoproj.io/tracking-id"
 VERDICTS = ("match", "drift", "expected-absent", "unverifiable")
+ALL_VERDICTS = (*VERDICTS, "forbidden")
 
 
 class LocalRepositories(GitHubClient):
@@ -123,7 +124,7 @@ class Snapshot:
 
 
 def _row(name: str, verdict: str, declared: Any, live: Any, detail: str = "") -> dict[str, Any]:
-    assert verdict in VERDICTS
+    assert verdict in ALL_VERDICTS
     return {"name": name, "verdict": verdict, "declared": declared, "live": live, "detail": detail}
 
 
@@ -187,22 +188,30 @@ def _template_kinds(texts: list[str]) -> tuple[set[tuple[str | None, str]], bool
     return kinds, unresolved or not kinds
 
 
-def _chart_visibility(snapshot: Snapshot, texts: list[str]) -> str:
+def _chart_visibility(snapshot: Snapshot, texts: list[str]) -> tuple[str, bool]:
     """Only complete readable template-kind coverage can establish absence."""
     kinds, unresolved = _template_kinds(texts)
     problems = []
+    forbidden = 0
+    other = 0
     for group, kind in sorted(kinds, key=str):
         keys = [key for key in snapshot.kind_keys(kind)
                 if group is None or snapshot.resources[key].get("group", key.partition(".")[2]) == group]
         if not keys:
             problems.append(f"{kind}: not captured")
+            other += 1
         for key in keys:
             _, error = snapshot.read(key)
             if error:
                 problems.append(error)
+                if error.endswith(": Forbidden"):
+                    forbidden += 1
+                else:
+                    other += 1
     if unresolved:
         problems.append("template resource kinds could not be resolved")
-    return "; ".join(problems)
+        other += 1
+    return "; ".join(problems), bool(problems) and other == 0 and forbidden > 0
 
 
 def _templates(client: GitHubClient, tree: dict[str, Any], chart: str,
@@ -227,8 +236,9 @@ def _templates(client: GitHubClient, tree: dict[str, Any], chart: str,
     return texts
 
 
-def verify_live(client: GitHubClient, environment: str, workload: str, directory: Path,
-                *, progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
+def verify_live(client: GitHubClient, environment: str, workload: str | None, directory: Path,
+                *, hub: str | None = None,
+                progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     """Compare snapshot evidence, optionally emitting report-independent events."""
     def emit(event: str, **details: Any) -> None:
         if progress is not None:
@@ -243,23 +253,36 @@ def verify_live(client: GitHubClient, environment: str, workload: str, directory
 
     emit("manifest", message="Reading snapshot manifest")
     snapshot = Snapshot(directory)
-    if snapshot.manifest.get("workload") != workload:
+    if hub is not None:
+        if snapshot.manifest.get("scope") != "hub" or snapshot.manifest.get("hub") != hub:
+            raise ValueError(f"snapshot hub {snapshot.manifest.get('hub')} does not match requested hub {hub}")
+    elif snapshot.manifest.get("workload") != workload:
         raise ValueError(f"snapshot workload {snapshot.manifest.get('workload')} does not match requested workload {workload}")
     emit("inventory", message="Reading chart declarations")
     inventory_started = monotonic()
-    inventory = collect_chart_inventory(client, environment, workload,
+    inventory = collect_chart_inventory(client, environment, None if hub else workload,
                                         progress=chart_progress)
     emit("inventory_end", files=files_read, elapsed=monotonic() - inventory_started)
-    cluster = inventory.clusters[0]
+    clusters = [item for item in inventory.clusters
+                if (hub is not None and getattr(item, "kind", None) == "hub" and item.name == hub)
+                or (hub is None and getattr(item, "kind", "workload") == "workload"
+                    and getattr(item, "name", workload) == workload)]
+    if hub is None and not clusters and inventory.clusters:
+        clusters = [inventory.clusters[0]]
+    if len(clusters) != 1:
+        raise ValueError(f"declared cluster {hub or workload} was not found exactly once")
+    cluster = clusters[0]
     if cluster.error:
         raise ChartInventoryError(cluster.error)
     tree = client.get_tree(APPS)
     def reader(path: str) -> tuple[str | None, str | None]:
         return client.get_file(APPS, path), None
-    appsets, errors = feature_charts.load_application_sets(tree, reader)
-    if errors:
-        raise ValueError("; ".join(errors))
-    by_appset = {item.name: item for item in appsets}
+    by_appset = {}
+    if hub is None:
+        appsets, errors = feature_charts.load_application_sets(tree, reader)
+        if errors:
+            raise ValueError("; ".join(errors))
+        by_appset = {item.name: item for item in appsets}
     sections: dict[str, list[dict[str, Any]]] = {name: [] for name in ("Charts", "Nodes", "Quotas", "OpenShift AI", "Health")}
     undeclared: list[dict[str, str]] = []
     resolved: dict[str, tuple[dict[str, Any], dict[str, str]]] = {}
@@ -269,23 +292,28 @@ def verify_live(client: GitHubClient, environment: str, workload: str, directory
         started = monotonic()
         details = {"chart": chart, "position": position, "total": len(cluster.rows)}
         emit("chart_start", **details)
-        appset = by_appset[declared["application_set"]]
         paths = [f"charts/{chart}/values.yaml"]
-        for entry in appset.value_files:
-            path = feature_charts.resolve_value_file(entry, f"{environment}-infra", workload, chart)
-            if path is None:
-                raise ValueError(f"unresolved values file for {chart}: {entry}")
-            paths.append(path)
+        if hub is not None:
+            paths.extend(path for path in cluster.value_file_paths.get(chart, (None, None)) if path)
+        else:
+            appset = by_appset[declared["application_set"]]
+            for entry in appset.value_files:
+                path = feature_charts.resolve_value_file(entry, f"{environment}-infra", workload or "", chart)
+                if path is None:
+                    raise ValueError(f"unresolved values file for {chart}: {entry}")
+                paths.append(path)
         values, sources = _values(client, tree, paths)
         resolved[chart] = values, sources
-        live = snapshot.tracked(f"{workload}-{chart}")
+        live = snapshot.tracked(f"hub-{chart}" if hub else f"{workload}-{chart}")
         templates = _templates(client, tree, chart)
-        visibility = _chart_visibility(snapshot, templates)
+        visibility, only_forbidden = _chart_visibility(snapshot, templates)
         enabled = values.get("enabled", True) is not False
         if enabled and live:
             verdict = "match"
         elif not enabled and live:
             verdict = "drift"
+        elif only_forbidden and hub is not None:
+            verdict = "forbidden"
         elif visibility:
             verdict = "unverifiable"
         else:
@@ -302,46 +330,51 @@ def verify_live(client: GitHubClient, environment: str, workload: str, directory
     emit("charts_end", total=len(cluster.rows), elapsed=monotonic() - charts_started)
 
     emit("section", section="Nodes")
-    hosts_text = client.get_file(INFRA, "infra/inventory/00hosts.yaml")
-    hosts = find_cluster_hosts(yaml.safe_load(hosts_text), workload)
-    if hosts is None:
-        raise ValueError(f"no inventory cluster group for {workload}")
     nodes, node_error = snapshot.read("nodes")
-    declared_nodes = {host["node_name"].casefold(): host for host in hosts if host.get("node_name")}
     live_nodes = {obj["metadata"]["name"].casefold(): obj["metadata"]["name"] for obj in nodes or []}
-    missing = sorted(set(declared_nodes) - set(live_nodes))
-    extra = sorted(set(live_nodes) - set(declared_nodes))
-    missing_names = [host for host in hosts if not host.get("node_name")]
-    node_verdict = "unverifiable" if node_error or missing_names else "drift" if missing or extra else "match"
-    sections["Nodes"].append(_row("inventory total", node_verdict, len(hosts), None if node_error else len(live_nodes), node_error))
-    for key, host in sorted(declared_nodes.items()):
-        sections["Nodes"].append(_row(f"{host['node_name']} ({host['name']})",
-            "unverifiable" if node_error else "match" if key in live_nodes else "drift",
-            "present", None if node_error else live_nodes.get(key, "missing"), node_error))
-    for key in extra:
-        sections["Nodes"].append(_row(live_nodes[key], "drift", "not in inventory", "present"))
-    for host in missing_names:
-        sections["Nodes"].append(_row(host["name"], "unverifiable", None, None, "inventory node_name missing"))
+    if hub is not None:
+        sections["Nodes"].append(_row("live nodes", "unverifiable" if node_error else "match",
+            None, None if node_error else len(live_nodes), node_error))
+    else:
+        hosts_text = client.get_file(INFRA, "infra/inventory/00hosts.yaml")
+        hosts = find_cluster_hosts(yaml.safe_load(hosts_text), workload or "")
+        if hosts is None:
+            raise ValueError(f"no inventory cluster group for {workload}")
+        declared_nodes = {host["node_name"].casefold(): host for host in hosts if host.get("node_name")}
+        missing = sorted(set(declared_nodes) - set(live_nodes))
+        extra = sorted(set(live_nodes) - set(declared_nodes))
+        missing_names = [host for host in hosts if not host.get("node_name")]
+        node_verdict = "unverifiable" if node_error or missing_names else "drift" if missing or extra else "match"
+        sections["Nodes"].append(_row("inventory total", node_verdict, len(hosts), None if node_error else len(live_nodes), node_error))
+        for key, host in sorted(declared_nodes.items()):
+            sections["Nodes"].append(_row(f"{host['node_name']} ({host['name']})",
+                "unverifiable" if node_error else "match" if key in live_nodes else "drift",
+                "present", None if node_error else live_nodes.get(key, "missing"), node_error))
+        for key in extra:
+            sections["Nodes"].append(_row(live_nodes[key], "drift", "not in inventory", "present"))
+        for host in missing_names:
+            sections["Nodes"].append(_row(host["name"], "unverifiable", None, None, "inventory node_name missing"))
 
     emit("section", section="Quotas")
-    quotas, quota_error = snapshot.read("resourcequotas")
-    values, _ = resolved.get("user-projects", ({}, {}))
-    for project in values.get("projects", []):
-        name = project["name"]
-        expected = feature_charts.deep_merge(values.get("defaultQuota", {}), project.get("quota") or {}).get("hard", {})
-        found = [obj for obj in quotas or [] if obj.get("metadata", {}).get("namespace") == f"project-{name}"
-                and obj.get("metadata", {}).get("name") == f"project-{name}-quota"]
-        actual = found[0].get("spec", {}).get("hard", {}) if len(found) == 1 else {}
-        differences = [f"{key}: declared {expected.get(key, 'absent')}, live {actual.get(key, 'absent')}"
-                    for key in sorted(set(expected) | set(actual))
-                    if key not in expected or key not in actual or _quantity(expected[key]) != _quantity(actual[key])]
-        verdict = "unverifiable" if quota_error else "match" if len(found) == 1 and not differences else "drift"
-        sections["Quotas"].append(_row(name, verdict, expected, None if quota_error else actual,
-            quota_error or "; ".join(differences) or ("" if found else "ResourceQuota missing")))
+    if hub is None:
+        quotas, quota_error = snapshot.read("resourcequotas")
+        values, _ = resolved.get("user-projects", ({}, {}))
+        for project in values.get("projects", []):
+            name = project["name"]
+            expected = feature_charts.deep_merge(values.get("defaultQuota", {}), project.get("quota") or {}).get("hard", {})
+            found = [obj for obj in quotas or [] if obj.get("metadata", {}).get("namespace") == f"project-{name}"
+                    and obj.get("metadata", {}).get("name") == f"project-{name}-quota"]
+            actual = found[0].get("spec", {}).get("hard", {}) if len(found) == 1 else {}
+            differences = [f"{key}: declared {expected.get(key, 'absent')}, live {actual.get(key, 'absent')}"
+                        for key in sorted(set(expected) | set(actual))
+                        if key not in expected or key not in actual or _quantity(expected[key]) != _quantity(actual[key])]
+            verdict = "unverifiable" if quota_error else "match" if len(found) == 1 and not differences else "drift"
+            sections["Quotas"].append(_row(name, verdict, expected, None if quota_error else actual,
+                quota_error or "; ".join(differences) or ("" if found else "ResourceQuota missing")))
 
     emit("section", section="OpenShift AI")
     rhoai, sources = resolved.get("rhoai", ({}, {}))
-    if rhoai:
+    if rhoai and hub is None:
         dscs, dsc_error = snapshot.read("datascienceclusters.datasciencecluster.opendatahub.io")
         dsc_values = rhoai.get("dataScienceCluster", {})
         components = dsc_values.get(f"v{rhoai.get('rhoaiVersion', 2)}", dsc_values).get("components", {})
@@ -448,10 +481,17 @@ def verify_live(client: GitHubClient, environment: str, workload: str, directory
                 "Ready", live or "healthy", detail), "pods": node_pods})
         if not nodes and not reported_pods:
             sections["Health"].append({**_row("pods", "match", "Ready", f"{len(pods or [])} pods checked"), "pods": []})
-    return {"environment": environment, "workload": workload, "snapshot": snapshot.manifest,
-            "sources": {APPS: inventory.sha, INFRA: client.resolve_commit(INFRA)},
-            "sections": sections, "undeclared": undeclared,
-            "summary": {verdict: sum(row["verdict"] == verdict for rows in sections.values() for row in rows) for verdict in VERDICTS}}
+    verdicts = (*VERDICTS, "forbidden") if hub is not None else VERDICTS
+    report = {"environment": environment, "scope": "hub" if hub else "workload",
+              "snapshot": snapshot.manifest,
+              "sources": {APPS: inventory.sha, INFRA: client.resolve_commit(INFRA)},
+              "sections": sections, "undeclared": undeclared,
+              "summary": {verdict: sum(row["verdict"] == verdict for rows in sections.values() for row in rows) for verdict in verdicts}}
+    if hub is not None:
+        report["hub"] = hub
+    else:
+        report["workload"] = workload
+    return report
 
 
 def _ready_total(containers: list[dict[str, Any]]) -> str | None:
@@ -527,7 +567,7 @@ def render_live_report(report: dict[str, Any], format: str = "text") -> str:
     """Use shared JSON and Markdown table machinery and CLI output conventions."""
     if format == "json":
         return render_json(report)
-    title = f"{report['workload']} · live verification · snapshot {report['snapshot']['timestamp']}"
+    title = f"{report.get('hub') or report.get('workload')} · live verification · snapshot {report['snapshot']['timestamp']}"
     lines = [("# " if format == "markdown" else "") + title, "",
             "RESULT: " + " · ".join(f"{count} {verdict}" for verdict, count in report["summary"].items())]
     if report["snapshot"].get("identity_verified") is not True:

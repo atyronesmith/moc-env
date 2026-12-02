@@ -132,14 +132,20 @@ Markdown: moc-env status bu-ist-demo --format markdown --output report.md
 ```sh
 uv run moc-env capture-live oac-prod --workload workload0 --out ~/moc-snapshots/oac-prod-workload0
 uv run moc-env verify-live oac-prod --workload workload0 --snapshot ~/moc-snapshots/oac-prod-workload0
+uv run moc-env capture-live oac-prod --hub --out ~/moc-snapshots/oac-prod-hub
+uv run moc-env verify-live oac-prod --hub --snapshot ~/moc-snapshots/oac-prod-hub
 ```
 
 Snapshots contain real cluster names and the capturing user's identity and must not be committed.
+Without `--out`, `capture-live` writes under `./snapshots/` with a
+scope-and-timestamped directory name.
 
 Only capture accesses the cluster. Verification reads the snapshot and declared
 repositories; use `--repository-root <dir>` with local `oac-apps/` and
 `oac-infra/` directories to avoid network access entirely. Text is the default;
 `--format json|markdown` and `--output` follow the existing report conventions.
+Hub verification reports RBAC-forbidden chart evidence as `forbidden` without
+failing the overall status; it never treats that evidence as a match.
 See [Live snapshot verification](docs/design/live-verification.md) for
 credential safety, coverage, verdicts, synthetic fixtures, and the exact
 capture command forms.

@@ -185,17 +185,22 @@ failure.
 
 ## Live cluster verification
 
-### `moc-env capture-live ENVIRONMENT --workload WORKLOAD --out DIR`
+### `moc-env capture-live ENVIRONMENT (--workload WORKLOAD | --hub) [--out DIR]`
 
 ```sh
 moc-env capture-live bu-ist-demo --workload workload0 \
   --out /private/tmp/bu-ist-demo-workload0-snapshot
+moc-env capture-live bu-ist-demo --hub \
+  --out /private/tmp/bu-ist-demo-hub-snapshot
+moc-env capture-live bu-ist-demo --hub
 ```
 
 The only command that reads a live cluster. It uses the existing `oc` session
 and runs `oc get ... -o json` without changing kubeconfig or credentials. It
 captures only the resource kinds referenced by selected charts plus required
 kinds, reduces objects before writing, and refuses a non-empty output directory.
+Without `--out`, writes under `./snapshots/` using
+`<environment>-<hub|workload>-YYYY-MM-DD-<seconds-since-local-midnight>`.
 
 Use `--repository-root ../MOC` to read declarations from local clones, or omit
 it to use GitHub. `--skip-identity-check` records an explicit unverified
@@ -203,15 +208,21 @@ identity instead of failing the API-host comparison. `--as USER` adds an
 impersonation flag only when requested. `--progress` and `--verbose` control
 stderr progress.
 
+Hub capture fails closed if the live API host cannot be compared with the
+declared hub API name. Use `--skip-identity-check` only for a deliberate
+exception.
+
 Writes a new snapshot directory with mode `0700`; never writes the repository.
 Exit `0` when the snapshot is written, `2` for missing `oc`, login failure,
 unknown workload, identity failure, or unwritable output.
 
-### `moc-env verify-live ENVIRONMENT --workload WORKLOAD --snapshot DIR`
+### `moc-env verify-live ENVIRONMENT (--workload WORKLOAD | --hub) --snapshot DIR`
 
 ```sh
 moc-env verify-live bu-ist-demo --workload workload0 \
   --snapshot /private/tmp/bu-ist-demo-workload0-snapshot
+moc-env verify-live bu-ist-demo --hub \
+  --snapshot /private/tmp/bu-ist-demo-hub-snapshot
 ```
 
 Compares an offline snapshot with declarations. It never invokes `oc` and never
@@ -223,8 +234,11 @@ Reports chart, node, quota, OpenShift AI, and health verdicts. `match` and
 `expected-absent` are clean; `drift` and `unverifiable` are not.
 
 Formats: text, JSON, Markdown. Exit `0` for match/expected-absent only, `1` for
-drift or unverifiable evidence, `2` for an unknown workload, wrong snapshot, or
-repository failure.
+drift or unverifiable evidence, `2` for an unknown scope, wrong snapshot, or
+repository failure. Hub verification also reports a `forbidden` verdict for
+charts blocked only by RBAC; it is visible in the report but does not change the
+exit code. A hub cannot use `forbidden` as evidence of a match; missing or
+invalid evidence remains `unverifiable`.
 
 Version skew matters: `--repository-root` uses that checkout as-is. If it
 predates a workload's current layout, `verify-live` reports an unknown workload

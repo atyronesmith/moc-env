@@ -6,6 +6,7 @@ import argparse
 import shlex
 import shutil
 import sys
+from datetime import datetime
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -22,12 +23,21 @@ from .verify_live import LocalRepositories, render_live_report, verify_live
 
 def _scope(parser: argparse.ArgumentParser) -> None:
     mark_environment_argument(parser.add_argument("environment", help="Environment name, such as oac-prod"))
-    mark_workload_argument(parser.add_argument("--workload", required=True, help="Workload suffix or full cluster name"))
+    scope = parser.add_mutually_exclusive_group(required=True)
+    mark_workload_argument(scope.add_argument("--workload", help="Workload suffix or full cluster name"))
+    scope.add_argument("--hub", action="store_true", help="Capture or verify the environment's hub cluster")
+
+
+def _default_capture_output(environment: str, hub: bool, now: datetime | None = None) -> Path:
+    moment = now or datetime.now().astimezone()
+    seconds = moment.hour * 3600 + moment.minute * 60 + moment.second
+    scope = "hub" if hub else "workload"
+    return Path.cwd() / "snapshots" / f"{environment}-{scope}-{moment:%Y-%m-%d}-{seconds}"
 
 
 def configure_capture(parser: argparse.ArgumentParser) -> None:
     _scope(parser)
-    mark_file_argument(parser.add_argument("--out", required=True, help="New or empty private snapshot directory"))
+    mark_file_argument(parser.add_argument("--out", help="New or empty private snapshot directory (default: snapshots/<environment>-<scope>-<date>-<seconds>)"))
     parser.add_argument("--as", dest="as_user", help="Explicitly impersonate this user (otherwise never impersonate)")
     mark_file_argument(parser.add_argument("--repository-root", help="Read declared charts from local oac-apps/ and oac-infra/ directories"))
     parser.add_argument("--skip-identity-check", action="store_true",
@@ -61,6 +71,16 @@ def _declared_workload(client: Any, environment: str, workload: str) -> str | No
     except ValueError:
         # The shared resolver already prints its error and known cluster list.
         return None
+
+
+def _declared_hub(client: Any, environment: str) -> str | None:
+    rows = list_environments(client)
+    hubs = [row["cluster"] for row in rows
+            if row["environment"] == environment and row["type"] == "hub"]
+    if len(hubs) != 1:
+        print(f"moc-env: no hub cluster declared for environment {environment}", file=sys.stderr)
+        return None
+    return hubs[0]
 
 
 class LiveProgressReporter:
@@ -136,13 +156,14 @@ def capture_handler(args: argparse.Namespace, **_context: Any) -> int:
         if shutil.which("oc") is None:
             raise CaptureError(LOGIN_MESSAGE)
         client = LocalRepositories(Path(args.repository_root)) if args.repository_root else _new_github_client(args, _resolve_github_token(args))
-        reporter({"event": "workload", "message": f"Resolving workload clusters for {args.environment}"})
-        workload = _declared_workload(client, args.environment, args.workload)
-        if workload is None:
+        reporter({"event": "workload", "message": f"Resolving {'hub' if args.hub else 'workload clusters'} for {args.environment}"})
+        workload = None if args.hub else _declared_workload(client, args.environment, args.workload)
+        hub = _declared_hub(client, args.environment) if args.hub else None
+        if (args.hub and hub is None) or (not args.hub and workload is None):
             return 2
-        output = Path(args.out).resolve()
+        output = Path(args.out).resolve() if args.out else _default_capture_output(args.environment, bool(args.hub)).resolve()
         manifest = capture_live(args.environment, workload, output, args.as_user,
-                                client=client, skip_identity_check=args.skip_identity_check,
+                                client=client, hub=hub, skip_identity_check=args.skip_identity_check,
                                 progress=reporter)
     except (OSError, ValueError, CaptureError, GitHubError, ChartInventoryError) as exc:
         reporter.finish()
@@ -150,7 +171,8 @@ def capture_handler(args: argparse.Namespace, **_context: Any) -> int:
         print(message if message.startswith("moc-env:") else f"moc-env: {message}", file=sys.stderr)
         return 2
     print(f"Snapshot: {output} · {len(manifest['resources'])} kinds · {len(manifest['forbidden'])} forbidden · {monotonic() - started:.0f}s")
-    command = shlex.join(["moc-env", "verify-live", args.environment, "--workload", workload,
+    scope_args = ["--hub"] if hub else ["--workload", str(workload)]
+    command = shlex.join(["moc-env", "verify-live", args.environment, *scope_args,
                             "--snapshot", str(output)])
     print(f"Next: {command}")
     return 0
@@ -164,11 +186,13 @@ def verify_handler(args: argparse.Namespace, **_context: Any) -> int:
     reporter = LiveProgressReporter(args.progress, args.verbose)
     try:
         client = LocalRepositories(Path(args.repository_root)) if args.repository_root else _new_github_client(args, _resolve_github_token(args))
-        reporter({"event": "workload", "message": f"Resolving workload clusters for {args.environment}"})
-        workload = _declared_workload(client, args.environment, args.workload)
-        if workload is None:
+        reporter({"event": "workload", "message": f"Resolving {'hub' if args.hub else 'workload clusters'} for {args.environment}"})
+        workload = None if args.hub else _declared_workload(client, args.environment, args.workload)
+        hub = _declared_hub(client, args.environment) if args.hub else None
+        if (args.hub and hub is None) or (not args.hub and workload is None):
             return 2
-        report = verify_live(client, args.environment, workload, Path(args.snapshot), progress=reporter)
+        report = verify_live(client, args.environment, workload, Path(args.snapshot),
+                             hub=hub, progress=reporter)
     except (OSError, ValueError, GitHubError, ChartInventoryError) as exc:
         reporter.finish()
         print(f"moc-env: {exc}", file=sys.stderr)

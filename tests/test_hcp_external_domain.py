@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import yaml
 
-from moc_env.capture_live import _verify_identity
+from moc_env.capture_live import CaptureError, _verify_identity
 from moc_env.checks import StatusChecker
 from moc_env.cross_repo import _moc_aws_checks
 from moc_env.model import Environment
@@ -162,6 +162,35 @@ class HcpExternalDomainTest(unittest.TestCase):
             with self.subTest(external=external):
                 client = client_for({"hcpInternalDomain": INTERNAL, "hcpExternalDomain": external})
                 manifest = {"api_url": f"https://api-external-{WORKLOAD}.{domain}:6443"}
-                _verify_identity(manifest, client, ENVIRONMENT, WORKLOAD, False)
+                _verify_identity(manifest, client, ENVIRONMENT, WORKLOAD, None, False)
                 self.assertTrue(manifest["identity_verified"])
                 self.assertNotIn("identity_reason", manifest)
+
+    def test_capture_hub_identity_uses_cluster_domain(self):
+        client = AuroraInventoryClient(inventory())
+        client.files[OAC_APPS_REPOSITORY][f"values/{HUB}/local-cluster/cluster-certificates.yaml"] = yaml.safe_dump(
+            {"clusterDomain": "hub.example.test"})
+        manifest = {"api_url": "https://api.hub.example.test:6443"}
+        _verify_identity(manifest, client, ENVIRONMENT, None, HUB, False)
+        self.assertTrue(manifest["identity_verified"])
+
+    def test_capture_hub_identity_fails_closed_when_declaration_is_missing(self):
+        client = AuroraInventoryClient(inventory())
+        manifest = {"api_url": "https://api.hub.example.test:6443"}
+        with self.assertRaisesRegex(CaptureError, "declared API address unavailable"):
+            _verify_identity(manifest, client, ENVIRONMENT, None, HUB, False)
+
+    def test_capture_hub_identity_rejects_the_wrong_cluster(self):
+        client = AuroraInventoryClient(inventory())
+        client.files[OAC_APPS_REPOSITORY][f"values/{HUB}/local-cluster/cluster-certificates.yaml"] = yaml.safe_dump(
+            {"clusterDomain": "hub.example.test"})
+        manifest = {"api_url": "https://api.other.example.test:6443"}
+        with self.assertRaisesRegex(CaptureError, "does not match declared API hosts"):
+            _verify_identity(manifest, client, ENVIRONMENT, None, HUB, False)
+
+    def test_capture_hub_identity_skip_is_the_explicit_override(self):
+        client = AuroraInventoryClient(inventory())
+        manifest = {"api_url": "https://api.anything.example.test:6443"}
+        _verify_identity(manifest, client, ENVIRONMENT, None, HUB, True)
+        self.assertIs(manifest["identity_verified"], False)
+        self.assertEqual(manifest["identity_reason"], "skipped with --skip-identity-check")

@@ -97,14 +97,31 @@ def native_resources() -> dict[str, dict[str, Any]]:
             for key, (kind, namespaced) in RESOURCE_TYPES.items()}
 
 
-def declared_resources(client: GitHubClient, environment: str, workload: str,
-                    crds: dict[str, Any], *,
-                    progress: Callable[..., None] | None = None) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """Resolve only the target's declared kinds, including local dependencies."""
+def _target_cluster(client: GitHubClient, environment: str, workload: str | None,
+                    hub: str | None, *, progress: Callable[..., None] | None = None):
     inventory = collect_chart_inventory(client, environment, workload, progress=progress)
-    cluster = inventory.clusters[0]
+    target: str | None
+    if hub is not None:
+        matches = [cluster for cluster in inventory.clusters
+                   if cluster.kind == "hub" and cluster.name == hub]
+        target = hub
+    else:
+        matches = [cluster for cluster in inventory.clusters
+                   if cluster.kind == "workload" and cluster.name == workload]
+        target = workload
+    if len(matches) != 1:
+        raise ChartInventoryError(f"declared cluster {target} was not found exactly once")
+    cluster = matches[0]
     if cluster.error:
         raise ChartInventoryError(cluster.error)
+    return cluster
+
+
+def declared_resources(client: GitHubClient, environment: str, workload: str | None,
+                    crds: dict[str, Any], *, hub: str | None = None,
+                    progress: Callable[..., None] | None = None) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Resolve only the target's declared kinds, including local dependencies."""
+    cluster = _target_cluster(client, environment, workload, hub, progress=progress)
     tree = client.get_tree(APPS)
     known = native_resources()
     for crd in crds.get("items", []):
@@ -205,15 +222,39 @@ def _dns_name(value: Any) -> str | None:
 
 
 def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
-                    environment: str, workload: str, skip: bool) -> None:
+                    environment: str, workload: str | None, hub: str | None,
+                    skip: bool) -> None:
     manifest["identity_verified"] = False
     if skip:
         manifest["identity_reason"] = "skipped with --skip-identity-check"
         return
+
+    def unverified(reason: str) -> None:
+        if hub is not None:
+            raise CaptureError(reason)
+        manifest["identity_reason"] = reason
+
     live_host = _api_host(manifest["api_url"])
     if live_host is None:
-        manifest["identity_reason"] = manifest.get("api_url_error", "Infrastructure status.apiServerURL has no valid host")
+        return unverified(manifest.get("api_url_error", "Infrastructure status.apiServerURL has no valid host"))
+    if hub is not None:
+        path = f"values/{hub}/local-cluster/cluster-certificates.yaml"
+        try:
+            values = yaml.safe_load(client.get_file(APPS, path))
+        except (OSError, ValueError, GitHubError, yaml.YAMLError):
+            return unverified(f"declared API address unavailable: {path}")
+        if live_ip := _ip_address(live_host):
+            return unverified(f"declared hub API address is a DNS name, not an IP: {path}")
+        api_name = _dns_name(_nested(values, ("clusterAPIDomainName",)))
+        cluster_domain = _dns_name(_nested(values, ("clusterDomain",)))
+        hub_candidates = [api_name] if api_name else ([f"api.{cluster_domain}"] if cluster_domain else [])
+        if not hub_candidates:
+            return unverified(f"declared API name cannot be derived: clusterAPIDomainName/clusterDomain in {path}")
+        if live_host not in hub_candidates:
+            raise CaptureError(f"cluster API host {live_host} does not match declared API hosts {', '.join(hub_candidates)} for {hub}")
+        manifest["identity_verified"] = True
         return
+
     path = f"hosted-clusters/{Environment(environment).infra_cluster}/{workload}/values.yaml"
     try:
         values = yaml.safe_load(client.get_file(APPS, path))
@@ -263,8 +304,16 @@ def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
     manifest["identity_verified"] = True
 
 
-def capture_live(environment: str, workload: str, output: Path, as_user: str | None = None,
+def _ip_address(value: str):
+    try:
+        return ip_address(value)
+    except ValueError:
+        return None
+
+
+def capture_live(environment: str, workload: str | None, output: Path, as_user: str | None = None,
                 *, client: GitHubClient | None = None,
+                hub: str | None = None,
                 skip_identity_check: bool = False,
                 progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     """Capture with optional structured progress, never persisted in the snapshot.
@@ -273,12 +322,15 @@ def capture_live(environment: str, workload: str, output: Path, as_user: str | N
     Each oc_start has an oc_end with outcome/count/elapsed; chart events forward
     the inventory reader's progress. Identity completion is reported last.
     """
+    if (workload is None) == (hub is None):
+        raise CaptureError("capture requires exactly one of a workload or a hub")
     if shutil.which("oc") is None:
         raise CaptureError(LOGIN_MESSAGE)
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise CaptureError("capture output must be a new or empty directory")
     manifest: dict[str, Any] = {
-        "schema_version": 1, "environment": environment, "workload": workload,
+        "schema_version": 1, "environment": environment, "scope": "hub" if hub else "workload",
+        "workload": workload, "hub": hub,
         "timestamp": datetime.now(timezone.utc).isoformat(), "api_url": None,
         "user": None, "impersonated_user": as_user, "resources": {}, "forbidden": [],
         "discovery_complete": True, "discovery_errors": [], "commands": [],
@@ -300,7 +352,8 @@ def capture_live(environment: str, workload: str, output: Path, as_user: str | N
         position += 1
         details = {"resource": arguments[0], "position": position, "total": total,
                     "all_namespaces": "--all-namespaces" in arguments}
-        command = ["oc", "get", *arguments, "-o", "json", "--request-timeout=30s"]
+        request_timeout = 120 if arguments[0].startswith("customresourcedefinitions.") else 30
+        command = ["oc", "get", *arguments, "-o", "json", f"--request-timeout={request_timeout}s"]
         if as_user:
             command.extend(["--as", as_user])
         manifest["commands"].append(command)
@@ -313,7 +366,8 @@ def capture_live(environment: str, workload: str, output: Path, as_user: str | N
 
         try:
             # No env override, credential reads, temporary kubeconfig, or shell.
-            result = subprocess.run(command, capture_output=True, text=True, timeout=45, check=False)
+            result = subprocess.run(command, capture_output=True, text=True,
+                                    timeout=request_timeout + 30, check=False)
         except FileNotFoundError as exc:
             finish(None, LOGIN_MESSAGE, "failed")
             raise CaptureError(LOGIN_MESSAGE) from exc
@@ -367,7 +421,7 @@ def capture_live(environment: str, workload: str, output: Path, as_user: str | N
         manifest["api_url_error"] = infrastructure_error or "Infrastructure status.apiServerURL missing"
     client = client if client is not None else GitHubClient(token=None)
     try:
-        _verify_identity(manifest, client, environment, workload, skip_identity_check)
+        _verify_identity(manifest, client, environment, workload, hub, skip_identity_check)
     except CaptureError as exc:
         emit("identity", verified=False, reason=str(exc))
         raise
@@ -379,7 +433,7 @@ def capture_live(environment: str, workload: str, output: Path, as_user: str | N
     if crd_error:
         manifest["discovery_errors"].append(f"{crd_key}: {crd_error}")
     try:
-        resources, unresolved = declared_resources(client, environment, workload, crds or {},
+        resources, unresolved = declared_resources(client, environment, workload, crds or {}, hub=hub,
                                                     progress=chart_progress if progress is not None else None)
     except (OSError, ValueError, GitHubError, ChartInventoryError, yaml.YAMLError):
         if not manifest.get("identity_reason", "").startswith("declared API address unavailable:"):
