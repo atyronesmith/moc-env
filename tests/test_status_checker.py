@@ -18,7 +18,7 @@ from moc_env.observed import (
 )
 from moc_env.report import render_markdown, render_text
 
-from fakes import FakeGitHubClient
+from fakes import FakeGitHubClient, FullyConfiguredFakeGitHubClient
 
 
 class StatusCheckerTest(unittest.TestCase):
@@ -478,38 +478,35 @@ class StatusCheckerTest(unittest.TestCase):
         )
         self.assertIsNone(rows[1]["api_internal_url"])
 
-    def test_estimated_access_matches_official_api_urls(self) -> None:
-        class OfficialAccessClient:
+    def test_estimated_access_uses_invented_hub_and_workload_domains(self) -> None:
+        class AccessClient:
             files = {
                 "CCI-MOC/oac-infra": {
-                    "hub-images/group_vars/oac-dev-infra/vars.yml": (
-                        "cluster_domain_name: infra\n"
-                        "base_domain: oac.int.massopen.cloud\n"
+                    "hub-images/group_vars/aurora-lab-infra/vars.yml": (
+                        "cluster_domain_name: aurora\n"
+                        "base_domain: example.test\n"
                     ),
-                    "hub-images/group_vars/oac-prod-infra/vars.yml": (
-                        "cluster_domain_name: infra\n"
-                        "base_domain: oac.ocp.massopen.cloud\n"
+                    "hub-images/group_vars/aurora-fallback-infra/vars.yml": (
+                        "cluster_domain_name: aurora-fallback\n"
+                        "base_domain: example.test\n"
                     ),
-                    "hub-images/group_vars/bu-ist-demo-infra/vars.yml": (
-                        "cluster_domain_name: bu-ist-demo\n"
-                        "base_domain: int.massopen.cloud\n"
+                    "hub-images/group_vars/aurora-nodomain-infra/vars.yml": (
+                        "cluster_domain_name: aurora-nodomain\n"
+                        "base_domain: example.test\n"
                     ),
                 },
                 "CCI-MOC/oac-apps": {
-                    "hosted-clusters/oac-dev-infra/values.yaml": (
-                        "hcpInternalDomain: hcp-int.oac.int.massopen.cloud\n"
-                        "hcpExternalDomain: hcp.oac.int.massopen.cloud\n"
-                        "baseDomain: hcp.oac.int.massopen.cloud\n"
+                    "hosted-clusters/aurora-lab-infra/values.yaml": (
+                        "hcpInternalDomain: internal.example.test\n"
+                        "hcpExternalDomain: external.example.test\n"
+                        "baseDomain: workloads.example.test\n"
                     ),
-                    "hosted-clusters/oac-prod-infra/values.yaml": (
-                        "hcpInternalDomain: hcp-int.oac.massopen.cloud\n"
-                        "hcpExternalDomain: hcp.oac.massopen.cloud\n"
-                        "baseDomain: hcp.oac.massopen.cloud\n"
+                    "hosted-clusters/aurora-fallback-infra/values.yaml": (
+                        "hcpInternalDomain: internal.example.test\n"
+                        "baseDomain: workloads.example.test\n"
                     ),
-                    "hosted-clusters/bu-ist-demo-infra/values.yaml": (
-                        "hcpInternalDomain: hcp-int.bu-ist-demo.int.massopen.cloud\n"
-                        "hcpExternalDomain: hcp.bu-ist-demo.int.massopen.cloud\n"
-                        "baseDomain: hcp.bu-ist-demo.int.massopen.cloud\n"
+                    "hosted-clusters/aurora-nodomain-infra/values.yaml": (
+                        "baseDomain: workloads.example.test\n"
                     ),
                 },
             }
@@ -524,46 +521,47 @@ class StatusCheckerTest(unittest.TestCase):
                 return self.files[repository][path]
 
         rows = with_estimated_access(
-            OfficialAccessClient(),
+            AccessClient(),
             [
-                {"environment": "oac-dev", "cluster": "oac-dev-infra", "type": "hub"},
-                {"environment": "oac-dev", "cluster": "oac-dev-workload0", "type": "workload"},
-                {"environment": "oac-prod", "cluster": "oac-prod-infra", "type": "hub"},
-                {"environment": "oac-prod", "cluster": "oac-prod-workload0", "type": "workload"},
-                {"environment": "bu-ist-demo", "cluster": "bu-ist-demo-infra", "type": "hub"},
-                {"environment": "bu-ist-demo", "cluster": "bu-ist-demo-workload0", "type": "workload"},
+                {"environment": "aurora-lab", "cluster": "aurora-lab-infra", "type": "hub"},
+                {"environment": "aurora-lab", "cluster": "aurora-lab-workload0", "type": "workload"},
+                {"environment": "aurora-fallback", "cluster": "aurora-fallback-infra", "type": "hub"},
+                {"environment": "aurora-fallback", "cluster": "aurora-fallback-workload0", "type": "workload"},
+                {"environment": "aurora-nodomain", "cluster": "aurora-nodomain-infra", "type": "hub"},
+                {"environment": "aurora-nodomain", "cluster": "aurora-nodomain-workload0", "type": "workload"},
             ],
         )
+        by_cluster = {row["cluster"]: row for row in rows}
 
         self.assertEqual(
-            {row["cluster"]: row["api_url"] for row in rows},
-            {
-                "oac-dev-infra": "https://api.infra.oac.int.massopen.cloud:6443",
-                "oac-dev-workload0": "https://api-external-oac-dev-workload0.hcp.oac.int.massopen.cloud:6443",
-                "oac-prod-infra": "https://api.infra.oac.ocp.massopen.cloud:6443",
-                "oac-prod-workload0": "https://api-external-oac-prod-workload0.hcp.oac.massopen.cloud:6443",
-                "bu-ist-demo-infra": "https://api.bu-ist-demo.int.massopen.cloud:6443",
-                "bu-ist-demo-workload0": "https://api-external-bu-ist-demo-workload0.hcp.bu-ist-demo.int.massopen.cloud:6443",
-            },
+            by_cluster["aurora-lab-infra"]["api_url"],
+            "https://api.aurora.example.test:6443",
         )
         self.assertEqual(
-            next(row for row in rows if row["cluster"] == "bu-ist-demo-workload0")[
-                "api_internal_url"
-            ],
-            "https://api-internal-bu-ist-demo-workload0.hcp-int.bu-ist-demo.int.massopen.cloud:6443",
+            by_cluster["aurora-lab-infra"]["api_internal_url"],
+            "https://api-int.aurora.example.test:6443",
         )
         self.assertEqual(
-            next(row for row in rows if row["cluster"] == "bu-ist-demo-infra")[
-                "console_url"
-            ],
-            "https://console-openshift-console.apps.bu-ist-demo.int.massopen.cloud",
+            by_cluster["aurora-lab-infra"]["console_url"],
+            "https://console-openshift-console.apps.aurora.example.test",
         )
         self.assertEqual(
-            next(row for row in rows if row["cluster"] == "bu-ist-demo-workload0")[
-                "console_url"
-            ],
-            "https://console-openshift-console.apps.bu-ist-demo-workload0.hcp.bu-ist-demo.int.massopen.cloud",
+            by_cluster["aurora-lab-workload0"]["api_url"],
+            "https://api-external-aurora-lab-workload0.external.example.test:6443",
         )
+        self.assertEqual(
+            by_cluster["aurora-lab-workload0"]["api_internal_url"],
+            "https://api-internal-aurora-lab-workload0.internal.example.test:6443",
+        )
+        self.assertEqual(
+            by_cluster["aurora-lab-workload0"]["console_url"],
+            "https://console-openshift-console.apps.aurora-lab-workload0.workloads.example.test",
+        )
+        self.assertEqual(
+            by_cluster["aurora-fallback-workload0"]["api_url"],
+            "https://api-external-aurora-fallback-workload0.internal.example.test:6443",
+        )
+        self.assertIsNone(by_cluster["aurora-nodomain-workload0"]["api_internal_url"])
 
     def test_read_infra_observation_normalizes_repository_inputs(self) -> None:
         environment = Environment(name="bu-ist-demo", issue_number=666)
@@ -1318,6 +1316,38 @@ bu_ist_demo_infra:
         self.assertEqual(check["severity"], "advisory")
         self.assertEqual(report["summary"]["advisory_count"], 1)
         self.assertEqual(report["overall_state"], "DECLARED IN MAIN")
+
+    def test_component_values_accepts_local_hcp_config(self) -> None:
+        class LocalHcpOnlyClient(FullyConfiguredFakeGitHubClient):
+            def get_tree(self, repository, ref="main"):
+                tree = super().get_tree(repository, ref)
+                if repository == "CCI-MOC/oac-apps":
+                    tree.pop("values/bu-ist-demo-infra/hcp-config.yaml", None)
+                return tree
+
+        report = StatusChecker(
+            LocalHcpOnlyClient(), include_prs=False
+        ).run(Environment(name="bu-ist-demo", issue_number=666)).to_dict()
+        check = next(
+            item for item in report["checks"]
+            if item["id"] == "hub.component_values"
+        )
+
+        self.assertEqual(check["state"], "declared_in_main")
+        self.assertEqual(check["severity"], "info")
+        self.assertIn(
+            "values/bu-ist-demo-infra/local-cluster/hcp-config.yaml",
+            check["evidence"]["paths"],
+        )
+
+    def test_compliant_dev_does_not_require_user_workload_monitoring_override(self) -> None:
+        registry = EnvironmentRegistry.load()
+
+        self.assertNotIn(
+            "user-workload-monitoring.yaml",
+            registry.required_components("compliant-dev"),
+        )
+        self.assertEqual(registry.optional_components("compliant-dev"), ())
 
     def test_generic_hub_boot_image_with_later_evidence_is_advisory(self) -> None:
         required_components = self.required_components

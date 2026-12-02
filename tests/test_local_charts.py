@@ -111,7 +111,7 @@ def commit_checkout(root: Path) -> str:
         "-c",
         "user.name=Fixture",
         "-c",
-        "user.email=fixture@example.invalid",
+        "user.email=fixture-user",
         "add",
         "-A",
     )
@@ -120,7 +120,7 @@ def commit_checkout(root: Path) -> str:
         "-c",
         "user.name=Fixture",
         "-c",
-        "user.email=fixture@example.invalid",
+        "user.email=fixture-user",
         "commit",
         "-qm",
         "fixture",

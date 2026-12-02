@@ -133,9 +133,10 @@ class HistoryLinksTest(unittest.TestCase):
             (INFRA, observed.INVENTORY_PATH, True),
             (INFRA, observed.HUB_INVENTORY_PATH, True),
             (IDENTITY, observed.KEYCLOAK_PATH, True),
+            (IDENTITY, observed.KEYCLOAK_QUAY_PATH, True),
         ])
         for output in (render_text(self.report(apps)), render_markdown(self.report(apps))):
-            self.assertEqual(output.count("(shared by all clusters)"), 3)
+            self.assertEqual(output.count("(shared by all clusters)"), 4)
             for link in apps.history_links:
                 self.assertIn(link["path"], output)
                 self.assertIn(link["url"], output)

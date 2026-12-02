@@ -287,6 +287,7 @@ CHECK_PHASES: dict[str, CheckPhase] = {
     "hub.moc_aws_cert_manager_policy": CheckPhase(5, "GitOps values and apps", ("hub.hosted_cluster_defaults",)),
     "workload.moc_aws_cert_manager_policy": CheckPhase(7, "Shared-service prerequisites", ("workload.component_values",)),
     "hub.moc_aws_hosted_secret_prefix": CheckPhase(5, "GitOps values and apps", ("hub.moc_aws_oidc_cluster",)),
+    "hub.quay_oidc_client": CheckPhase(5, "GitOps values and apps", ("hub.local_cluster_values",)),
     "workload.keycloak_oidc_client": CheckPhase(7, "Shared-service prerequisites", ("workload.hosted_cluster_values",)),
     "workload.identity_provider": CheckPhase(7, "Shared-service prerequisites", ("workload.keycloak_oidc_client",)),
     "hub.moc_dns_records": CheckPhase(2, "Hub image inventory and vars", ("hub.image_vars",)),

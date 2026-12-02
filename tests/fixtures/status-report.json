@@ -416,6 +416,11 @@
       "check": "Hub hosted-cluster defaults",
       "cluster": "bu-ist-demo-infra",
       "evidence": {
+        "accepted_path_groups": [
+          [
+            "hosted-clusters/bu-ist-demo-infra/values.yaml"
+          ]
+        ],
         "expected_path_count": 1,
         "expected_paths": [
           "hosted-clusters/bu-ist-demo-infra/values.yaml"
@@ -483,6 +488,12 @@
       "check": "Hub-wide component values",
       "cluster": "bu-ist-demo-infra",
       "evidence": {
+        "accepted_path_groups": [
+          [
+            "values/bu-ist-demo-infra/hcp-config.yaml",
+            "values/bu-ist-demo-infra/local-cluster/hcp-config.yaml"
+          ]
+        ],
         "expected_path_count": 1,
         "expected_paths": [
           "values/bu-ist-demo-infra/hcp-config.yaml"
@@ -516,7 +527,7 @@
           "values/bu-ist-demo-infra/hcp-config.yaml"
         ]
       },
-      "next_action": "Create or complete values/<hub>/hcp-config.yaml in CCI-MOC/oac-apps for hub-wide HCP and secret-selector values.",
+      "next_action": "Create or complete values/<hub>/hcp-config.yaml or values/<hub>/local-cluster/hcp-config.yaml in CCI-MOC/oac-apps for HCP and secret-selector values.",
       "not_verified": "Only path existence is tested; the file contents are not read, so the HCP and secret-selector keys are never checked.",
       "observed": [
         {
@@ -538,7 +549,7 @@
       "stage": "GitOps configuration",
       "state": "missing",
       "url": "https://github.com/CCI-MOC/oac-apps/blob/main/values/bu-ist-demo-infra",
-      "verifies": "Lists the CCI-MOC/oac-apps tree and requires values/bu-ist-demo-infra/hcp-config.yaml for hub-wide HCP and secret-selector values. The check passes when that path exists in `main`; the file is never opened."
+      "verifies": "Lists the CCI-MOC/oac-apps tree and requires HCP configuration at either values/bu-ist-demo-infra/hcp-config.yaml or values/bu-ist-demo-infra/local-cluster/hcp-config.yaml. The check passes when at least one of those paths exists in `main`; the file is never opened."
     },
     {
       "actual": {
@@ -550,6 +561,47 @@
       "check": "Hub local-cluster values",
       "cluster": "bu-ist-demo-infra",
       "evidence": {
+        "accepted_path_groups": [
+          [
+            "values/bu-ist-demo-infra/local-cluster/acm.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/acm-placements.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/cert-manager.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/cluster-certificates.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/cluster-version.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/external-dns-operator.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/external-secrets.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/hcp-config.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/keycloak-oauth.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/metallb.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/openshift-gitops.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/portworx.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/user-workload-monitoring.yaml"
+          ]
+        ],
         "expected_path_count": 13,
         "expected_paths": [
           "values/bu-ist-demo-infra/local-cluster/acm.yaml",
@@ -656,6 +708,11 @@
       "check": "Hub ArgoCD applications",
       "cluster": "bu-ist-demo-infra",
       "evidence": {
+        "accepted_path_groups": [
+          [
+            "apps/bu-ist-demo-infra/keycloak-oauth.yaml"
+          ]
+        ],
         "expected_path_count": 1,
         "expected_paths": [
           "apps/bu-ist-demo-infra/keycloak-oauth.yaml"
@@ -1072,6 +1129,11 @@
       "check": "Workload hosted-cluster values",
       "cluster": "bu-ist-demo-workload0",
       "evidence": {
+        "accepted_path_groups": [
+          [
+            "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml"
+          ]
+        ],
         "expected_path_count": 1,
         "expected_paths": [
           "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml"
@@ -1139,6 +1201,7 @@
       "check": "Workload component values",
       "cluster": "bu-ist-demo-workload0",
       "evidence": {
+        "accepted_path_groups": [],
         "expected_path_count": 0,
         "expected_paths": [],
         "optional_paths": [],
@@ -1618,6 +1681,12 @@
       "repository": "CCI-MOC/moc-keycloak",
       "shared": true,
       "url": "https://github.com/CCI-MOC/moc-keycloak/commits/main/main.tf"
+    },
+    {
+      "path": "client_quay.tf",
+      "repository": "CCI-MOC/moc-keycloak",
+      "shared": true,
+      "url": "https://github.com/CCI-MOC/moc-keycloak/commits/main/client_quay.tf"
     }
   ],
   "metadata": {

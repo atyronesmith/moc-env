@@ -205,6 +205,7 @@ class WorkloadComplianceGateTest(unittest.TestCase):
                     "cluster_values_file": False,
                     "unmet_required_values": [],
                     "component": True,
+                    "enabled": True,
                 }])
 
     def test_gate_path_is_generic_not_specific_to_compliance_markers(self) -> None:

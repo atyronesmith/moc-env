@@ -78,7 +78,11 @@ def assert_attribution(test: unittest.TestCase, inventory: ChartInventory) -> No
                 common, extras = features[column]
                 attributed.update(common | extras.get(row[0], set()))
         with test.subTest(cluster=row[0]):
-            test.assertEqual(attributed, {item["chart"] for item in by_name[row[0]].rows})
+            test.assertEqual(attributed, {
+                item["chart"]
+                for item in by_name[row[0]].rows
+                if item.get("enabled", True)
+            })
             test.assertEqual(row[-1], len(attributed))
 
 
@@ -169,6 +173,35 @@ class ChartsSummaryTest(unittest.TestCase):
         self.assertEqual(_summary_tables(inventory)[1].extras, {
             "baseline": {"alpha-worker": ("a",), "beta-worker": ("b",)},
         })
+        assert_attribution(self, inventory)
+
+    def test_disabled_rows_are_annotated_but_not_counted_as_received(self) -> None:
+        inventory = self.inventory()
+        inventory = replace(inventory, clusters=tuple(
+            replace(cluster, rows=(
+                *cluster.rows,
+                {**cluster.rows[0], "chart": "quay", "enabled": False},
+            )) if cluster.name == "alpha-worker" else cluster
+            for cluster in inventory.clusters
+        ))
+
+        tables = {table.name: table for table in _summary_tables(inventory)}
+        self.assertNotIn("quay", {
+            chart
+            for _, charts in tables["Workload features"].rows
+            for chart in charts
+        })
+        self.assertEqual(
+            tables["Workload clusters"].rows[0],
+            ("alpha-worker", "x", "", 2),
+        )
+        rendered = render_chart_inventory(inventory, format="text", view="cluster")
+        alpha_section = rendered.split("alpha-worker · workload", 1)[1].split(
+            "beta-worker · workload", 1
+        )[0]
+        self.assertIn("quay", alpha_section)
+        self.assertIn(" no\n", alpha_section)
+        self.assertNotIn("beta-worker · workload", alpha_section)
         assert_attribution(self, inventory)
 
     def test_all_summary_formats_have_the_same_feature_columns(self) -> None:

@@ -269,14 +269,17 @@ def _hub_applies(item: HubChartList, hub: str, tree: dict[str, Any]) -> bool:
 
 
 def _hub_rows(
-    tree: dict[str, Any], hub: str, chart_lists: list[HubChartList]
+    tree: dict[str, Any],
+    hub: str,
+    chart_lists: list[HubChartList],
+    read: feature_charts.TextReader | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for item in chart_lists:
         if not _hub_applies(item, hub, tree):
             continue
         for chart in dict.fromkeys(item.components):
-            rows.append(_row(tree, hub, chart, item.name, "hub"))
+            rows.append(_row(tree, hub, chart, item.name, "hub", read))
     prefix = f"apps/{hub}/"
     files = sorted(
         path
@@ -285,7 +288,7 @@ def _hub_rows(
     )
     for path in files:
         stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
-        rows.append(_row(tree, hub, stem, "cluster-apps", "drop-in"))
+        rows.append(_row(tree, hub, stem, "cluster-apps", "drop-in", read))
     return rows
 
 
@@ -771,9 +774,21 @@ def _row(
     chart: str,
     application_set: str,
     feature_label: str,
+    read: feature_charts.TextReader | None = None,
 ) -> dict[str, Any]:
     hub_values_path = f"values/{hub}/{chart}.yaml"
     cluster_values_path = f"values/{hub}/local-cluster/{chart}.yaml"
+    enabled = True
+    if read is not None:
+        enabled = feature_charts.chart_enabled(
+            tree,
+            (
+                f"charts/{chart}/values.yaml",
+                hub_values_path,
+                cluster_values_path,
+            ),
+            read,
+        )
     return {
         "chart": chart,
         "application_set": application_set,
@@ -783,6 +798,7 @@ def _row(
         "cluster_values_file": cluster_values_path in tree,
         "unmet_required_values": [],
         "component": application_set == "hub-components",
+        "enabled": enabled,
     }
 
 
@@ -1173,7 +1189,7 @@ def collect_chart_inventory(
     clusters: list[ChartCluster] = []
     for hub in hubs:
         if workload is None:
-            hub_rows = tuple(_hub_rows(tree, hub, hub_chart_lists))
+            hub_rows = tuple(_hub_rows(tree, hub, hub_chart_lists, read))
             override_charts: tuple[dict[str, Any], ...] = ()
             not_compared: tuple[dict[str, str], ...] = ()
             if include_overrides:
@@ -1329,6 +1345,7 @@ _COLUMNS = (
     "Hub values",
     "Cluster values",
     "Unmet required values",
+    "Enabled",
 )
 
 
@@ -1341,6 +1358,7 @@ def _row_values(row: dict[str, Any]) -> list[str]:
         "yes" if row.get("hub_values_file") else "no",
         "yes" if row.get("cluster_values_file") else "no",
         ", ".join(row.get("unmet_required_values") or []) or "-",
+        "yes" if row.get("enabled", True) else "no",
     ]
 
 
@@ -1384,6 +1402,7 @@ def _markdown_row_values(
             else "no"
         ),
         ", ".join(row.get("unmet_required_values") or []) or "-",
+        "yes" if row.get("enabled", True) else "no",
     ]
 
 
@@ -1652,6 +1671,8 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
     for cluster in workloads:
         cluster_columns: set[str] = set()
         for row in cluster.rows:
+            if not row.get("enabled", True):
+                continue
             application_set = str(row.get("application_set") or "")
             column = (
                 application_set
@@ -1670,7 +1691,11 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
         (
             cluster.name,
             *(("x" if column in membership[cluster.name] else "") for column in columns[1:-1]),
-            len({str(row["chart"]) for row in cluster.rows}),
+            len({
+                str(row["chart"])
+                for row in cluster.rows
+                if row.get("enabled", True)
+            }),
         )
         for cluster in workloads
     )
@@ -1712,7 +1737,8 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
             str(row["chart"])
             for hub in hubs
             for row in hub.rows
-            if row.get("application_set") == "cluster-apps"
+            if row.get("enabled", True)
+            and row.get("application_set") == "cluster-apps"
         }
     )
     hub_list_columns = sorted(
@@ -1720,7 +1746,8 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
             str(row["application_set"])
             for hub in hubs
             for row in hub.rows
-            if row.get("feature_label") == "hub"
+            if row.get("enabled", True)
+            and row.get("feature_label") == "hub"
             and row.get("application_set") != "hub-components"
         }
     )
@@ -1733,12 +1760,14 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
                 if (
                     any(
                         row.get("chart") == column
+                        and row.get("enabled", True)
                         and row.get("application_set") == "cluster-apps"
                         for row in hub.rows
                     )
                     if column in dropins
                     else any(
-                        row.get("application_set")
+                        row.get("enabled", True)
+                        and row.get("application_set")
                         == (
                             "hub-components"
                             if column == "hub charts"
@@ -1750,7 +1779,11 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
                 else ""
                 for column in hub_columns[1:-1]
             ),
-            len({str(row["chart"]) for row in hub.rows}),
+            len({
+                str(row["chart"])
+                for row in hub.rows
+                if row.get("enabled", True)
+            }),
         )
         for hub in hubs
     )
@@ -1761,7 +1794,8 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
             str(row["chart"])
             for hub in hubs
             for row in hub.rows
-            if row.get("application_set") == "hub-components"
+            if row.get("enabled", True)
+            and row.get("application_set") == "hub-components"
         }
     )
     group_rows: list[tuple[Any, ...]] = [("hub charts", tuple(hub_charts))]
@@ -1775,7 +1809,8 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
                             str(row["chart"])
                             for hub in hubs
                             for row in hub.rows
-                            if row.get("application_set") == hub_list
+                            if row.get("enabled", True)
+                            and row.get("application_set") == hub_list
                         }
                     )
                 ),
@@ -1791,7 +1826,8 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
                             str(row["chart"])
                             for hub in hubs
                             for row in hub.rows
-                            if row.get("application_set") == "cluster-apps"
+                            if row.get("enabled", True)
+                            and row.get("application_set") == "cluster-apps"
                             and row.get("chart") == dropin
                         }
                     )

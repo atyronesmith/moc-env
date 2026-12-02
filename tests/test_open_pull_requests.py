@@ -283,9 +283,9 @@ class OpenPullRequestsTest(unittest.TestCase):
         for output in self.render(result):
             self.assertIn("Pull requests: unavailable", output)
             self.assertNotIn("0 open pull requests", output)
+            compacted = " ".join(output.split())
             for repository in (APPS, INFRA, IDENTITY):
-                self.assertIn(f"{repository}:", output)
-                self.assertIn("Listing unavailable", output)
+                self.assertIn(f"{repository}: Listing unavailable", compacted)
 
     def test_no_merged_or_closed_rows_or_counts_are_rendered(self):
         result, _, _ = self.read()

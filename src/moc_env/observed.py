@@ -27,6 +27,7 @@ HARDWARE_NETWORK_DOC_PATH = (
 )
 HUB_INVENTORY_PATH = "hub-images/inventory.yml"
 KEYCLOAK_PATH = "main.tf"
+KEYCLOAK_QUAY_PATH = "client_quay.tf"
 ProgressCallback = Callable[[str, str, str, str], None]
 
 BARE_METAL_WORKLOAD_CHECKS = frozenset({
@@ -903,6 +904,7 @@ def read_apps_observation(
         (OAC_INFRA_REPOSITORY, INVENTORY_PATH, True),
         (OAC_INFRA_REPOSITORY, HUB_INVENTORY_PATH, True),
         (MOC_KEYCLOAK_REPOSITORY, KEYCLOAK_PATH, True),
+        (MOC_KEYCLOAK_REPOSITORY, KEYCLOAK_QUAY_PATH, True),
     ))
     history_links = tuple(
         {

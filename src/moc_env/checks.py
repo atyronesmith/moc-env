@@ -99,8 +99,9 @@ _NEXT_ACTIONS = {
         "hosted-clusters/<hub>/values.yaml in CCI-MOC/oac-apps."
     ),
     "hub.component_values": (
-        "Create or complete values/<hub>/hcp-config.yaml in CCI-MOC/oac-apps "
-        "for hub-wide HCP and secret-selector values."
+        "Create or complete values/<hub>/hcp-config.yaml or "
+        "values/<hub>/local-cluster/hcp-config.yaml in CCI-MOC/oac-apps for "
+        "HCP and secret-selector values."
     ),
     "hub.local_cluster_values": (
         "Copy the required local-cluster component files from an existing hub "
@@ -573,6 +574,10 @@ class StatusChecker:
             add(apps, "hosted-clusters/")
         elif check.id == "hub.moc_dns_records":
             add(infra, f"hub-images/group_vars/{hub}/vars.yml")
+        elif check.id == "hub.quay_oidc_client":
+            add(apps, f"values/{hub}/quay.yaml")
+            add(apps, f"values/{hub}/local-cluster/quay.yaml")
+            add("CCI-MOC/moc-keycloak", "client_quay.tf")
 
         return tuple(paths)
 
@@ -990,6 +995,7 @@ class StatusChecker:
                 ("hub.moc_aws_oidc_cluster", "Hub moc-aws OIDC cluster", "CCI-MOC/moc-aws", "main.tf"),
                 ("hub.moc_aws_cert_manager_policy", "Hub moc-aws cert-manager policy", "CCI-MOC/moc-aws", "cert-manager-policies.tf"),
                 ("hub.moc_aws_hosted_secret_prefix", "Hub hosted-cluster secret prefix", "CCI-MOC/moc-aws", "main.tf"),
+                ("hub.quay_oidc_client", "Hub Quay OIDC client", "CCI-MOC/moc-keycloak", "client_quay.tf"),
                 ("hub.moc_dns_records", "Hub moc-dns records", "CCI-MOC/moc-dns", "zonefiles"),
             ),
             "workload": (
@@ -2021,9 +2027,44 @@ class StatusChecker:
                         for workload_cluster in environment.workload_clusters or ()
                     )
                 ]
+                hcp_alternatives = (
+                    hub_values_prefix + "hcp-config.yaml",
+                    local_prefix + "hcp-config.yaml",
+                )
+                found.extend(
+                    path for path in hcp_alternatives if path in tree
+                )
+                required_path_groups: list[tuple[str, ...]] = [hcp_alternatives]
+            else:
+                required_path_groups = [
+                    (path,) for path in required_paths
+                ]
 
-            required_found = [path for path in required_paths if path in tree]
-            required_missing = [path for path in required_paths if path not in tree]
+            required_found = [
+                path
+                for group in required_path_groups
+                for path in group
+                if path in tree
+            ]
+            required_missing_groups = [
+                group
+                for group in required_path_groups
+                if not any(path in tree for path in group)
+            ]
+            required_missing = [
+                path for group in required_missing_groups for path in group
+            ]
+            required_total = len(required_path_groups)
+            required_matched_count = required_total - len(required_missing_groups)
+
+            def required_group_name(group: tuple[str, ...]) -> str:
+                if len(group) == 1:
+                    return group[0].rsplit("/", 1)[-1]
+                marker = f"{environment.infra_cluster}/"
+                return " or ".join(
+                    path.split(marker, 1)[-1] for path in group
+                )
+
             optional_missing = [path for path in optional_paths if path not in tree]
             missing: dict[str, Any] | None
             if expected_paths:
@@ -2041,15 +2082,14 @@ class StatusChecker:
                 or (exact or "").rsplit("/", 1)[0]
                 or (exact or "")
             )
-            required_total = len(required_paths)
             required_names = ", ".join(
-                path.rsplit("/", 1)[-1] for path in required_paths
+                required_group_name(group) for group in required_path_groups
             )
             required_verb = "exists" if required_total == 1 else "exist"
             if state == "declared_in_main":
                 if required_paths:
                     reason = (
-                        f"{len(required_found)} of {required_total} required "
+                        f"{required_matched_count} of {required_total} required "
                         f"{'file' if required_total == 1 else 'files'} "
                         f"{required_verb} in "
                         f"{ref} under {scope_label} ({required_names}). "
@@ -2065,11 +2105,11 @@ class StatusChecker:
             elif state == "partial":
                 missing_paths = required_missing + optional_missing
                 reason = (
-                    f"{len(required_found)} of {required_total} required "
+                        f"{required_matched_count} of {required_total} required "
                     f"{'file' if required_total == 1 else 'files'} "
                     f"{required_verb} in "
                     f"{ref} under {scope_label}; missing: "
-                    + ", ".join(missing_paths)
+                        + ", ".join(dict.fromkeys(missing_paths))
                     + ". File contents are not read."
                 )
                 missing = {"paths": missing_paths}
@@ -2133,6 +2173,9 @@ class StatusChecker:
                         "path_count": len(found),
                         "expected_path_count": len(expected_paths),
                         "expected_paths": expected_paths,
+                        "accepted_path_groups": [
+                            list(group) for group in required_path_groups
+                        ],
                         "optional_paths": optional_paths,
                         "paths": found,
                         **(

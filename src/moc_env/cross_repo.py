@@ -26,6 +26,7 @@ from .repositories import (
     EVERPURE_REPOSITORY,
     MOC_AWS_REPOSITORY,
     MOC_DNS_REPOSITORY,
+    MOC_KEYCLOAK_REPOSITORY,
     OAC_APPS_REPOSITORY,
     OAC_INFRA_REPOSITORY,
 )
@@ -33,6 +34,7 @@ from .repositories import (
 EVERPURE_PATH = "ansible/group_vars/all/realms.yaml"
 MOC_AWS_MAIN = "main.tf"
 MOC_AWS_CERT_MANAGER = "cert-manager-policies.tf"
+MOC_KEYCLOAK_QUAY = "client_quay.tf"
 ANSIBLE_SWITCHES_VLANS = "group_vars/all/vlans.yaml"
 
 _NODE_POOL_UNKNOWN_EXPLANATION = (
@@ -51,6 +53,10 @@ _HCL_MERGE_BLOCK = re.compile(
 )
 _HCL_OBJECT_BLOCK = re.compile(
     r'^\s*"?([A-Za-z0-9_-]+)"?\s*=\s*\{(?P<body>.*?)\n\s*\}',
+    re.MULTILINE | re.DOTALL,
+)
+_TERRAFORM_RESOURCE = re.compile(
+    r'^\s*resource\s+"([^"]+)"\s+"([^"]+)"\s*\{(?P<body>.*?)^\}',
     re.MULTILINE | re.DOTALL,
 )
 
@@ -102,6 +108,25 @@ def _hcl_strings(body: str, key: str) -> list[str]:
         re.MULTILINE | re.DOTALL,
     )
     return re.findall(r'"([^"]+)"', match.group("values")) if match else []
+
+
+def _hcl_bool(body: str, key: str) -> bool | None:
+    match = re.search(
+        rf"^\s*{re.escape(key)}\s*=\s*(true|false)\s*$",
+        body,
+        re.MULTILINE,
+    )
+    if match is None:
+        return None
+    return match.group(1) == "true"
+
+
+def _terraform_resources(text: str, kind: str) -> list[tuple[str, str]]:
+    return [
+        (match.group(2), match.group("body"))
+        for match in _TERRAFORM_RESOURCE.finditer(text)
+        if match.group(1) == kind
+    ]
 
 
 def _field_names_cluster(value: Any, cluster: str) -> bool:
@@ -167,6 +192,7 @@ _CHECK_LABELS = {
     "hub.moc_aws_cert_manager_policy": "Hub moc-aws cert-manager policy",
     "workload.moc_aws_cert_manager_policy": "Workload moc-aws cert-manager policy",
     "hub.moc_aws_hosted_secret_prefix": "Hub hosted-cluster secret prefix",
+    "hub.quay_oidc_client": "Hub Quay OIDC client",
     "workload.keycloak_oidc_client": "Workload Keycloak OIDC client",
     "workload.identity_provider": "Workload identity provider",
     "hub.moc_dns_records": "Hub moc-dns records",
@@ -232,6 +258,7 @@ _NEXT_ACTION = {
     "hub.moc_aws_cert_manager_policy": "Add a cert-manager policy entry for the hub.",
     "workload.moc_aws_cert_manager_policy": "Add a cert-manager policy entry for the workload.",
     "hub.moc_aws_hosted_secret_prefix": "Add cluster/<hub>/hostedcluster/ to the hub's eso_writable_secret_prefixes.",
+    "hub.quay_oidc_client": "Add or correct the Quay Keycloak client and secret in CCI-MOC/moc-keycloak client_quay.tf.",
     "workload.keycloak_oidc_client": "Merge and apply the workload Keycloak OIDC client in CCI-MOC/moc-keycloak BEFORE enabling oauth.mocsso.enabled; the hosted cluster waits on the client secret.",
     "workload.identity_provider": "Re-enable oauth.mocsso.enabled or add the Keycloak OIDC client in moc-keycloak first.",
     "hub.moc_dns_records": "Add or correct api, api-int, and *.apps records in moc-dns.",
@@ -268,6 +295,246 @@ def _realm_check(
     if missing:
         return _result(check_id, scope, cluster, EVERPURE_REPOSITORY, EVERPURE_PATH, "partial", "blocking", expected, observed, f"The {cluster} realm is missing: {', '.join(missing)}.", {"fields": missing}, {"realm": realm})
     return _result(check_id, scope, cluster, EVERPURE_REPOSITORY, EVERPURE_PATH, "declared_in_main", "info", expected, observed, f"The {cluster} Pure storage realm reports subnet_vlan, subnet_prefix and s3_endpoint.", evidence={"realm": observed})
+
+
+def _truthy(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return isinstance(value, str) and value.strip().lower() in {"true", "yes", "on", "1"}
+
+
+def _quay_oidc_check(
+    client: GitHubClient,
+    environment: Environment,
+    apps: AppsObservation,
+    progress: ProgressCallback | None,
+) -> CheckResult | None:
+    """Validate the Keycloak client Quay uses when its OIDC login is enabled."""
+
+    hub = environment.infra_cluster
+    tree = set(apps.paths.value)
+    value_paths = (
+        f"values/{hub}/quay.yaml",
+        f"values/{hub}/local-cluster/quay.yaml",
+    )
+    present_paths = [path for path in value_paths if path in tree]
+    if not present_paths:
+        return None
+
+    cache: dict[str, str | None] = {}
+    merged: dict[str, Any] = {}
+    for path in present_paths:
+        text, error = _read_cached(client, path, cache, progress)
+        if text is None:
+            return _unknown(
+                "hub.quay_oidc_client",
+                "hub",
+                hub,
+                OAC_APPS_REPOSITORY,
+                path,
+                error or f"{path} is unavailable.",
+                {"enabled": "readable Quay values"},
+            )
+        try:
+            parsed = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            return _unknown(
+                "hub.quay_oidc_client",
+                "hub",
+                hub,
+                OAC_APPS_REPOSITORY,
+                path,
+                f"Quay values could not be parsed: {exc}",
+                {"enabled": "readable Quay values"},
+            )
+        if not isinstance(parsed, dict):
+            return _unknown(
+                "hub.quay_oidc_client",
+                "hub",
+                hub,
+                OAC_APPS_REPOSITORY,
+                path,
+                f"{path} is not a YAML mapping.",
+                {"enabled": "readable Quay values"},
+            )
+        merged = feature_charts.merge_value_layers(merged, parsed)
+
+    if not _truthy(merged.get("enabled")):
+        return None
+    registry = merged.get("registry")
+    if not isinstance(registry, dict):
+        registry = {}
+    oidc = registry.get("oidc")
+    if not isinstance(oidc, dict) or not _truthy(oidc.get("enabled")):
+        return None
+
+    hostname = registry.get("hostname")
+    secret_name = oidc.get("clientSecretRemoteKey")
+    expected_client_id = f"quay-{hub}"
+    expected_redirect = (
+        f"https://{hostname}/oauth2/mocsso/callback"
+        if isinstance(hostname, str) and hostname
+        else None
+    )
+    observed_config = {
+        "registry.hostname": hostname,
+        "registry.oidc.clientSecretRemoteKey": secret_name,
+    }
+    expected = {
+        "client_id": expected_client_id,
+        "valid_redirect_uri": expected_redirect,
+        "secret_name": secret_name,
+    }
+    if expected_redirect is None or not isinstance(secret_name, str) or not secret_name:
+        missing_fields = [
+            field
+            for field, value in (
+                ("registry.hostname", hostname),
+                ("registry.oidc.clientSecretRemoteKey", secret_name),
+            )
+            if not isinstance(value, str) or not value
+        ]
+        return _result(
+            "hub.quay_oidc_client",
+            "hub",
+            hub,
+            OAC_APPS_REPOSITORY,
+            f"values/{hub}/local-cluster/quay.yaml",
+            "missing",
+            "blocking",
+            expected,
+            observed_config,
+            "Quay OIDC is enabled, but its values are incomplete: "
+            + ", ".join(missing_fields)
+            + ".",
+            missing={"fields": missing_fields},
+            evidence={"config": observed_config},
+            next_action=(
+                "Set registry.hostname and registry.oidc.clientSecretRemoteKey "
+                "in the hub's Quay values."
+            ),
+        )
+
+    text, error = _read_file(
+        client, MOC_KEYCLOAK_REPOSITORY, MOC_KEYCLOAK_QUAY, progress
+    )
+    if text is None:
+        return _unknown(
+            "hub.quay_oidc_client",
+            "hub",
+            hub,
+            MOC_KEYCLOAK_REPOSITORY,
+            MOC_KEYCLOAK_QUAY,
+            error or f"{MOC_KEYCLOAK_REPOSITORY}/{MOC_KEYCLOAK_QUAY} is unavailable.",
+            expected,
+        )
+
+    clients: list[dict[str, Any]] = []
+    for name, body in _terraform_resources(text, "keycloak_openid_client"):
+        clients.append(
+            {
+                "name": name,
+                "client_id": _hcl_string(body, "client_id"),
+                "enabled": _hcl_bool(body, "enabled"),
+                "standard_flow_enabled": _hcl_bool(body, "standard_flow_enabled"),
+                "valid_redirect_uris": _hcl_strings(body, "valid_redirect_uris"),
+            }
+        )
+    secrets = [
+        _hcl_string(body, "name")
+        for _, body in _terraform_resources(text, "aws_secretsmanager_secret")
+    ]
+
+    exact_clients = [
+        item for item in clients if expected_redirect in item["valid_redirect_uris"]
+    ]
+    selected = (
+        exact_clients[0]
+        if exact_clients
+        else clients[0] if len(clients) == 1 else None
+    )
+    secret_found = secret_name in secrets
+    fields: dict[str, dict[str, Any]] = {
+        "client_id": {
+            "expected": expected_client_id,
+            "observed": selected.get("client_id") if selected else None,
+        },
+        "valid_redirect_uri": {
+            "expected": expected_redirect,
+            "observed": selected.get("valid_redirect_uris") if selected else [],
+        },
+        "secret_name": {
+            "expected": secret_name,
+            "observed": secret_name if secret_found else None,
+        },
+        "enabled": {
+            "expected": True,
+            "observed": selected.get("enabled") if selected else None,
+        },
+        "standard_flow_enabled": {
+            "expected": True,
+            "observed": (
+                selected.get("standard_flow_enabled") if selected else None
+            ),
+        },
+    }
+    statuses = {
+        "client_id": (
+            selected is not None
+            and selected.get("client_id") == expected_client_id
+        ),
+        "valid_redirect_uri": bool(exact_clients),
+        "secret_name": secret_found,
+        "enabled": selected is not None and selected.get("enabled") is True,
+        "standard_flow_enabled": (
+            selected is not None
+            and selected.get("standard_flow_enabled") is True
+        ),
+    }
+    mismatched = [name for name, matches in statuses.items() if not matches]
+    evidence = {
+        "config": observed_config,
+        "clients": clients,
+        "secret_names": secrets,
+        "fields": fields,
+    }
+    if selected is not None and secret_found and not mismatched:
+        return _result(
+            "hub.quay_oidc_client",
+            "hub",
+            hub,
+            MOC_KEYCLOAK_REPOSITORY,
+            MOC_KEYCLOAK_QUAY,
+            "declared_in_main",
+            "info",
+            expected,
+            {
+                "client_id": selected.get("client_id"),
+                "valid_redirect_uri": expected_redirect,
+                "secret_name": secret_name,
+            },
+            "The Quay Keycloak client and Secrets Manager entry match the hub's Quay OIDC values.",
+            evidence=evidence,
+        )
+    state = "partial" if selected is not None or secret_found else "missing"
+    return _result(
+        "hub.quay_oidc_client",
+        "hub",
+        hub,
+        MOC_KEYCLOAK_REPOSITORY,
+        MOC_KEYCLOAK_QUAY,
+        state,
+        "blocking",
+        expected,
+        {
+            name: value["observed"] for name, value in fields.items()
+        },
+        "The Quay Keycloak client or secret is missing or mismatched: "
+        + ", ".join(mismatched)
+        + ".",
+        missing={"fields": mismatched},
+        evidence=evidence,
+    )
 
 
 def _moc_aws_checks(
@@ -963,7 +1230,9 @@ def _feature_chart_values_check(
         if not any(path.startswith(prefix) for path in tree):
             missing_overlays.append(prefix.rstrip("/"))
 
-    received = {row["chart"] for row in rows}
+    selected = {row["chart"] for row in rows}
+    enabled_rows = [row for row in rows if row.get("enabled", True)]
+    disabled_rows = [row for row in rows if not row.get("enabled", True)]
     cluster_prefix = f"values/{hub}/{workload}/"
     orphans = sorted(
         path[len(cluster_prefix) : -len(".yaml")]
@@ -971,13 +1240,14 @@ def _feature_chart_values_check(
         if path.startswith(cluster_prefix)
         and path.endswith(".yaml")
         and "/" not in path[len(cluster_prefix) :]
-        and path[len(cluster_prefix) : -len(".yaml")] not in received
+        and path[len(cluster_prefix) : -len(".yaml")] not in selected
     )
 
-    total = len(rows)
-    components = sum(bool(row["component"]) for row in rows)
+    total = len(enabled_rows)
+    components = sum(bool(row["component"]) for row in enabled_rows)
+    disabled_count = len(disabled_rows)
     literal_names = [
-        str(row["chart"]) for row in rows if not row["component"]
+        str(row["chart"]) for row in enabled_rows if not row["component"]
     ]
     if literal_names:
         count_text = (
@@ -986,20 +1256,27 @@ def _feature_chart_values_check(
         )
     else:
         count_text = f"{total} chart{'s' if total != 1 else ''} received"
+    if disabled_count:
+        count_text += (
+            f"; {disabled_count} selected "
+            f"chart{'s are' if disabled_count != 1 else ' is'} disabled"
+        )
     findings = [
         f"{row['chart']} unmet required values: "
         + ", ".join(row["unmet_required_values"])
-        for row in rows
+        for row in enabled_rows
         if row["unmet_required_values"]
     ]
     findings.extend(f"missing overlay: {overlay}" for overlay in missing_overlays)
     evidence = {
         "charts": rows,
         "chart_count": total,
+        "selected_chart_count": len(rows),
+        "disabled_charts": [str(row["chart"]) for row in disabled_rows],
         "component_chart_count": components,
         "unmet_required_values": {
             str(row["chart"]): row["unmet_required_values"]
-            for row in rows
+            for row in enabled_rows
             if row["unmet_required_values"]
         },
         "missing_overlays": missing_overlays,
@@ -1007,7 +1284,10 @@ def _feature_chart_values_check(
         "matched_placements": matched,
     }
     expected = {
-        "received_charts": "every chart selected by a placement on this hub",
+        "received_charts": (
+            "every chart selected by a placement whose merged enabled value "
+            "is not false"
+        ),
         "required_values": "every required .Values call outside template blocks",
     }
     if findings:
@@ -1818,5 +2098,8 @@ def cross_repository_checks(
         except yaml.YAMLError:
             hub_values_file = None
     results.extend(_moc_aws_checks(client, environment, progress, hub_values_file))
+    quay_oidc = _quay_oidc_check(client, environment, apps, progress)
+    if quay_oidc is not None:
+        results.append(quay_oidc)
     results.extend(_workload_value_checks(client, environment, infra, apps, hub_values, hub_values_file, progress))
     return results

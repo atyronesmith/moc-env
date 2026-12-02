@@ -21,6 +21,23 @@ defaults:
 environments:
   bu-ist-demo:
     issue: 666
+  compliant-dev:
+    # The chart defaults enable user-workload monitoring and configure a 50Gi
+    # platform volume. This hub intentionally has no local override file.
+    required_local_cluster_components:
+      - acm.yaml
+      - acm-placements.yaml
+      - cert-manager.yaml
+      - cluster-certificates.yaml
+      - cluster-version.yaml
+      - external-dns-operator.yaml
+      - external-secrets.yaml
+      - hcp-config.yaml
+      - keycloak-oauth.yaml
+      - metallb.yaml
+      - openshift-gitops.yaml
+      - portworx.yaml
+    optional_local_cluster_components: []
 
 cluster_scope:
   deployment_hub_patterns:

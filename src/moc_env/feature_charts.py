@@ -596,6 +596,29 @@ def read_values_file(
     return data if isinstance(data, dict) else {}
 
 
+def chart_enabled(
+    tree: dict[str, Any],
+    paths: tuple[str, ...],
+    read_text: TextReader,
+) -> bool:
+    """Whether a chart's merged ``enabled`` value permits rendering.
+
+    ApplicationSet selection and chart rendering are separate gates.  Several
+    charts, including Quay, are selected by a placement but default to
+    ``enabled: false`` until a hub explicitly opts in.
+    """
+
+    merged: dict[str, Any] = {}
+    for path in paths:
+        merged = merge_value_layers(merged, read_values_file(tree, path, read_text))
+    value = merged.get("enabled", True)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() not in {"false", "no", "off", "0"}
+    return value is not None
+
+
 def workload_chart_rows(
     tree: dict[str, Any],
     hub: str,
@@ -648,6 +671,10 @@ def workload_chart_rows(
             hub_path = f"values/{hub}/{chart}.yaml"
             cluster_path = f"values/{hub}/{workload}/{chart}.yaml"
             unmet: list[str] = []
+            defaults: dict[str, Any] = {}
+            hub_values: dict[str, Any] = {}
+            cluster_values: dict[str, Any] = {}
+            merged: dict[str, Any] = {}
             if is_component:
                 defaults = read_values_file(
                     tree, f"charts/{chart}/values.yaml", read_text
@@ -679,6 +706,15 @@ def workload_chart_rows(
                     "cluster_values_file": cluster_path in tree,
                     "unmet_required_values": unmet,
                     "component": is_component,
+                    "enabled": chart_enabled(
+                        tree,
+                        (
+                            f"charts/{chart}/values.yaml",
+                            hub_path,
+                            cluster_path,
+                        ),
+                        read_text,
+                    ),
                 }
             )
     return rows

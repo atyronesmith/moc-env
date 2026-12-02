@@ -163,11 +163,11 @@ Not verified: Only path existence is tested; the file contents are not read, so 
 </details>
 
 <details>
-<summary>OK: Hub-wide component values — 1 of 1 required file exists in main under values/bu-ist-demo-infra (hcp-config.yaml). File contents are not read.</summary>
+<summary>OK: Hub-wide component values — 1 of 1 required file exists in main under values/bu-ist-demo-infra (hcp-config.yaml or local-cluster/hcp-config.yaml). File contents are not read.</summary>
 
 Source: CCI-MOC/oac-apps · [`values/bu-ist-demo-infra`](https://github.com/CCI-MOC/oac-apps/blob/main/values/bu-ist-demo-infra) @ main (3333333)
 
-Verifies: Lists the CCI-MOC/oac-apps tree and requires values/bu-ist-demo-infra/hcp-config.yaml for hub-wide HCP and secret-selector values. The check passes when that path exists in `main`; the file is never opened.
+Verifies: Lists the CCI-MOC/oac-apps tree and requires HCP configuration at either values/bu-ist-demo-infra/hcp-config.yaml or values/bu-ist-demo-infra/local-cluster/hcp-config.yaml. The check passes when at least one of those paths exists in `main`; the file is never opened.
 Not verified: Only path existence is tested; the file contents are not read, so the HCP and secret-selector keys are never checked.
 
 | Field | Expected | Observed |
@@ -650,6 +650,7 @@ These are GitHub commit histories on main.
 | oac-infra | `infra/inventory/00hosts.yaml` (shared by all clusters) | [History](https://github.com/CCI-MOC/oac-infra/commits/main/infra/inventory/00hosts.yaml) |
 | oac-infra | `hub-images/inventory.yml` (shared by all clusters) | [History](https://github.com/CCI-MOC/oac-infra/commits/main/hub-images/inventory.yml) |
 | moc-keycloak | `main.tf` (shared by all clusters) | [History](https://github.com/CCI-MOC/moc-keycloak/commits/main/main.tf) |
+| moc-keycloak | `client_quay.tf` (shared by all clusters) | [History](https://github.com/CCI-MOC/moc-keycloak/commits/main/client_quay.tf) |
 
 ## Sources
 

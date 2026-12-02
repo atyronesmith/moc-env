@@ -18,7 +18,11 @@ from moc_env.model import Environment
 from moc_env.observed import parse_hardware_resource_classes
 from moc_env.report import render_markdown, render_text
 
-from fakes import CrossRepoFakeGitHubClient, FeatureChartsFakeGitHubClient
+from fakes import (
+    CrossRepoFakeGitHubClient,
+    FeatureChartsFakeGitHubClient,
+    FullyConfiguredFakeGitHubClient,
+)
 
 
 class Pr246Client(CrossRepoFakeGitHubClient):
@@ -99,6 +103,46 @@ class UnavailableEverpureClient(CrossRepoFakeGitHubClient):
     def get_file(self, repository: str, path: str, ref: str = "main"):
         if repository == "CCI-MOC/everpure-moc":
             raise GitHubError("repository unavailable")
+        return super().get_file(repository, path, ref)
+
+
+class QuayOidcClient(FullyConfiguredFakeGitHubClient):
+    """A hub with Quay OIDC enabled and matching Keycloak configuration."""
+
+    QUAY_VALUES = "values/bu-ist-demo-infra/local-cluster/quay.yaml"
+    QUAY_KEYCLOAK = "client_quay.tf"
+
+    def get_tree(self, repository: str, ref: str = "main"):
+        tree = super().get_tree(repository, ref)
+        if repository == "CCI-MOC/oac-apps":
+            tree[self.QUAY_VALUES] = {"path": self.QUAY_VALUES}
+        if repository == "CCI-MOC/moc-keycloak":
+            tree[self.QUAY_KEYCLOAK] = {"path": self.QUAY_KEYCLOAK}
+        return tree
+
+    def get_file(self, repository: str, path: str, ref: str = "main") -> str:
+        if repository == "CCI-MOC/oac-apps" and path == self.QUAY_VALUES:
+            return """
+enabled: true
+registry:
+  hostname: registry.apps.bu-ist-demo.int.massopen.cloud
+  oidc:
+    enabled: true
+    clientSecretRemoteKey: cluster/bu-ist-demo-infra/keycloak-oidc-quay
+"""
+        if repository == "CCI-MOC/moc-keycloak" and path == self.QUAY_KEYCLOAK:
+            return """
+resource "keycloak_openid_client" "quay" {
+  client_id                    = "quay-bu-ist-demo-infra"
+  enabled                      = true
+  standard_flow_enabled        = true
+  valid_redirect_uris          = ["https://registry.apps.bu-ist-demo.int.massopen.cloud/oauth2/mocsso/callback"]
+}
+
+resource "aws_secretsmanager_secret" "quay_oidc" {
+  name = "cluster/bu-ist-demo-infra/keycloak-oidc-quay"
+}
+"""
         return super().get_file(repository, path, ref)
 
 
@@ -232,6 +276,55 @@ class CrossRepositoryChecksTest(unittest.TestCase):
         self.assertEqual(check.state, "declared_in_main")
         self.assertEqual(check.path, "zonefiles/ocp.massopen.cloud.zone")
         self.assertEqual(check.evidence["zone"], "ocp.massopen.cloud")
+
+    def test_quay_oidc_client_matches_keycloak_and_secret(self) -> None:
+        check = self.check(self.report(QuayOidcClient()), "hub.quay_oidc_client")
+
+        self.assertEqual(check["state"], "declared_in_main")
+        self.assertEqual(check["severity"], "info")
+        self.assertEqual(
+            check["expected"]["valid_redirect_uri"],
+            "https://registry.apps.bu-ist-demo.int.massopen.cloud/"
+            "oauth2/mocsso/callback",
+        )
+        self.assertEqual(
+            check["actual"]["secret_name"],
+            "cluster/bu-ist-demo-infra/keycloak-oidc-quay",
+        )
+
+    def test_quay_oidc_client_reports_secret_and_redirect_drift(self) -> None:
+        class DriftedQuayOidcClient(QuayOidcClient):
+            def get_file(self, repository: str, path: str, ref: str = "main") -> str:
+                text = super().get_file(repository, path, ref)
+                if repository == "CCI-MOC/moc-keycloak" and path == self.QUAY_KEYCLOAK:
+                    return text.replace(
+                        "oauth2/mocsso/callback", "oauth2/other/callback"
+                    ).replace("keycloak-oidc-quay", "keycloak-oidc-old")
+                return text
+
+        check = self.check(
+            self.report(DriftedQuayOidcClient()), "hub.quay_oidc_client"
+        )
+
+        self.assertEqual(check["state"], "partial")
+        self.assertEqual(check["severity"], "blocking")
+        self.assertIn("valid_redirect_uri", check["missing"]["fields"])
+        self.assertIn("secret_name", check["missing"]["fields"])
+
+    def test_quay_oidc_check_is_absent_when_disabled(self) -> None:
+        class DisabledQuayOidcClient(QuayOidcClient):
+            def get_file(self, repository: str, path: str, ref: str = "main") -> str:
+                if repository == "CCI-MOC/oac-apps" and path == self.QUAY_VALUES:
+                    return super().get_file(repository, path, ref).replace(
+                        "enabled: true", "enabled: false", 1
+                    )
+                return super().get_file(repository, path, ref)
+
+        report = self.report(DisabledQuayOidcClient())
+        self.assertNotIn(
+            "hub.quay_oidc_client",
+            {check["id"] for check in report["checks"]},
+        )
 
     def test_each_check_has_a_failing_fixture(self) -> None:
         realms = CrossRepoFakeGitHubClient().get_file(

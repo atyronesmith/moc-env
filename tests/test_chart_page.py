@@ -632,10 +632,10 @@ class ChartPageTest(unittest.TestCase):
                 "16d3597cd26179cee5c451df5784592a75c0019a86800fc39b4adb70e48da6af",
             ),
             "cluster": (
-                "eab2e0f948340fbf716cf90262896db974c9d44f4a2f702ccb131544a4d7e90b",
-                # Markdown gained links to values files and chart directories.
-                "b9c0d0bf5f848e9e4004b043c1b29e89605619d6b506e852749661a00a1589ef",
-                "f2c80ec1f3df324b04948a5690d92337ea7c1f20471b58ad1a41ca1c6e79d6c1",
+                "cc3f66c95a745f91c944cfc2a6b70a2109f729bb0b12a572b3bba7419d652b1e",
+                # Markdown gained links to values files, chart directories, and Enabled.
+                "28beca8f4f618280464ef5b55be78fc27befc3b9f5f00ad546406a06d57a95e1",
+                "23c02b644119d7648dbc192e307d683e90ab6317a5491f103717e17665d2f123",
             ),
             "reference": (
                 # Reference text adds only the infrastructure-role sentence.

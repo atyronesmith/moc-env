@@ -34,7 +34,7 @@ Generated 2026-11-16 12:34 UTC · MOC issue: not set — pass `--issue N`
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
 8. **moc-aws** — [`cert-manager-policies.tf`](https://github.com/CCI-MOC/moc-aws/blob/main/cert-manager-policies.tf): Add a cert-manager policy entry for the hub. policy entry is not found; expected policy_name or cluster_subdomain names dizzy-infra. (after 4)
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
-9. **oac-apps** — [`values/dizzy-infra`](https://github.com/CCI-MOC/oac-apps/tree/main): Create or complete values/dizzy-infra/hcp-config.yaml in CCI-MOC/oac-apps for hub-wide HCP and secret-selector values. values/dizzy-infra/hcp-config.yaml is missing; expected present. (after 4)
+9. **oac-apps** — [`values/dizzy-infra`](https://github.com/CCI-MOC/oac-apps/tree/main): Create or complete values/dizzy-infra/hcp-config.yaml or values/dizzy-infra/local-cluster/hcp-config.yaml in CCI-MOC/oac-apps for HCP and secret-selector values. values/dizzy-infra/hcp-config.yaml is missing; expected present. (after 4)
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
 10. **oac-apps** — [`apps/dizzy-infra`](https://github.com/CCI-MOC/oac-apps/tree/main): Add Argo CD application manifests for the hub after its hosted-cluster, hub-wide component, and local-cluster values are present, and reference the correct clusters. apps/dizzy-infra/keycloak-oauth.yaml is missing; expected present. (after 4, 9, 6, 3)
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
@@ -174,7 +174,7 @@ Not verified: Only path existence is tested; the file contents are not read, so 
 
 Source: CCI-MOC/oac-apps · [`values/dizzy-infra`](https://github.com/CCI-MOC/oac-apps/tree/main) @ main (3333333)
 
-Verifies: Lists the CCI-MOC/oac-apps tree and requires values/dizzy-infra/hcp-config.yaml for hub-wide HCP and secret-selector values. The check passes when that path exists in `main`; the file is never opened.
+Verifies: Lists the CCI-MOC/oac-apps tree and requires HCP configuration at either values/dizzy-infra/hcp-config.yaml or values/dizzy-infra/local-cluster/hcp-config.yaml. The check passes when at least one of those paths exists in `main`; the file is never opened.
 Not verified: Only path existence is tested; the file contents are not read, so the HCP and secret-selector keys are never checked.
 
 | Field | Expected | Observed |
@@ -312,6 +312,7 @@ These are GitHub commit histories on main.
 | oac-infra | `infra/inventory/00hosts.yaml` (shared by all clusters) | [History](https://github.com/CCI-MOC/oac-infra/commits/main/infra/inventory/00hosts.yaml) |
 | oac-infra | `hub-images/inventory.yml` (shared by all clusters) | [History](https://github.com/CCI-MOC/oac-infra/commits/main/hub-images/inventory.yml) |
 | moc-keycloak | `main.tf` (shared by all clusters) | [History](https://github.com/CCI-MOC/moc-keycloak/commits/main/main.tf) |
+| moc-keycloak | `client_quay.tf` (shared by all clusters) | [History](https://github.com/CCI-MOC/moc-keycloak/commits/main/client_quay.tf) |
 
 ## Sources
 

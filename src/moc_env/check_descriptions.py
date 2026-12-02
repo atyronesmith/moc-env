@@ -201,10 +201,11 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.component_values": CheckDescription(
         verifies=(
-            "Lists the CCI-MOC/oac-apps tree and requires "
-            "values/{hub}/hcp-config.yaml for hub-wide HCP and secret-selector "
-            "values. The check passes when that path exists in `{ref}`; the "
-            "file is never opened."
+            "Lists the CCI-MOC/oac-apps tree and requires HCP configuration at "
+            "either values/{hub}/hcp-config.yaml or "
+            "values/{hub}/local-cluster/hcp-config.yaml. The check passes when "
+            "at least one of those paths exists in `{ref}`; the file is never "
+            "opened."
         ),
         not_verified=(
             "Only path existence is tested; the file contents are not read, so "
@@ -341,6 +342,21 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
         not_verified=(
             "The rest of the hub block and the AWS-side secret store are not "
             "inspected, so an unwritable or missing store is not detected."
+        ),
+    ),
+    "hub.quay_oidc_client": CheckDescription(
+        verifies=(
+            "Reads the hub's Quay values and, when both the chart and "
+            "registry.oidc.enabled are true, checks CCI-MOC/moc-keycloak "
+            "client_quay.tf. The Keycloak client must be enabled, use standard "
+            "flow, have client_id `quay-{hub}`, contain the callback URI built "
+            "from registry.hostname, and declare the Secrets Manager secret "
+            "named by registry.oidc.clientSecretRemoteKey."
+        ),
+        not_verified=(
+            "The Keycloak server and AWS secret are not contacted. Client scopes, "
+            "secret contents, route DNS and the live Quay login flow are not "
+            "verified."
         ),
     ),
     "hub.moc_dns_records": CheckDescription(

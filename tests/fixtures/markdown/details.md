@@ -36,7 +36,7 @@ Generated 2026-11-16 12:34 UTC · MOC issue: [#666](https://github.com/CCI-MOC/M
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
 3. **oac-apps** — [`values/bu-ist-demo-infra/local-cluster`](https://github.com/CCI-MOC/oac-apps/tree/main): Copy the required local-cluster component files from an existing hub environment and adjust cluster-specific names and addresses. values/bu-ist-demo-infra/local-cluster/acm.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/acm-placements.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/cert-manager.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/cluster-certificates.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/cluster-version.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/external-dns-operator.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/external-secrets.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/hcp-config.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/keycloak-oauth.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/metallb.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/openshift-gitops.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/portworx.yaml is missing; expected present. values/bu-ist-demo-infra/local-cluster/user-workload-monitoring.yaml is missing; expected present. (after 2)
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
-4. **oac-apps** — [`values/bu-ist-demo-infra`](https://github.com/CCI-MOC/oac-apps/tree/main): Create or complete values/bu-ist-demo-infra/hcp-config.yaml in CCI-MOC/oac-apps for hub-wide HCP and secret-selector values. values/bu-ist-demo-infra/hcp-config.yaml is missing; expected present. (after 2)
+4. **oac-apps** — [`values/bu-ist-demo-infra`](https://github.com/CCI-MOC/oac-apps/tree/main): Create or complete values/bu-ist-demo-infra/hcp-config.yaml or values/bu-ist-demo-infra/local-cluster/hcp-config.yaml in CCI-MOC/oac-apps for HCP and secret-selector values. values/bu-ist-demo-infra/hcp-config.yaml is missing; expected present. (after 2)
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
 5. **oac-apps** — [`apps/bu-ist-demo-infra`](https://github.com/CCI-MOC/oac-apps/tree/main): Add Argo CD application manifests for the hub after its hosted-cluster, hub-wide component, and local-cluster values are present, and reference the correct clusters. apps/bu-ist-demo-infra/keycloak-oauth.yaml is missing; expected present. (after 2, 4, 3)
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
@@ -182,7 +182,7 @@ Not verified: Only path existence is tested; the file contents are not read, so 
 
 Source: CCI-MOC/oac-apps · [`values/bu-ist-demo-infra`](https://github.com/CCI-MOC/oac-apps/tree/main) @ main (3333333)
 
-Verifies: Lists the CCI-MOC/oac-apps tree and requires values/bu-ist-demo-infra/hcp-config.yaml for hub-wide HCP and secret-selector values. The check passes when that path exists in `main`; the file is never opened.
+Verifies: Lists the CCI-MOC/oac-apps tree and requires HCP configuration at either values/bu-ist-demo-infra/hcp-config.yaml or values/bu-ist-demo-infra/local-cluster/hcp-config.yaml. The check passes when at least one of those paths exists in `main`; the file is never opened.
 Not verified: Only path existence is tested; the file contents are not read, so the HCP and secret-selector keys are never checked.
 
 | Field | Expected | Observed |
@@ -571,6 +571,7 @@ These are GitHub commit histories on main.
 | oac-infra | `infra/inventory/00hosts.yaml` (shared by all clusters) | [History](https://github.com/CCI-MOC/oac-infra/commits/main/infra/inventory/00hosts.yaml) |
 | oac-infra | `hub-images/inventory.yml` (shared by all clusters) | [History](https://github.com/CCI-MOC/oac-infra/commits/main/hub-images/inventory.yml) |
 | moc-keycloak | `main.tf` (shared by all clusters) | [History](https://github.com/CCI-MOC/moc-keycloak/commits/main/main.tf) |
+| moc-keycloak | `client_quay.tf` (shared by all clusters) | [History](https://github.com/CCI-MOC/moc-keycloak/commits/main/client_quay.tf) |
 
 ## Sources
 

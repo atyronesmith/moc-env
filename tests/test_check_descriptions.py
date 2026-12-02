@@ -95,6 +95,7 @@ class EmptyInventoryFakeClient(FullyConfiguredFakeGitHubClient):
 REMOVED_PATHS = {
     "hosted-clusters/bu-ist-demo-infra/values.yaml",
     "values/bu-ist-demo-infra/hcp-config.yaml",
+    "values/bu-ist-demo-infra/local-cluster/hcp-config.yaml",
     "values/bu-ist-demo-infra/local-cluster/acm.yaml",
     "values/bu-ist-demo-infra/local-cluster/metallb.yaml",
     "apps/bu-ist-demo-infra/keycloak-oauth.yaml",
@@ -123,7 +124,7 @@ class CheckDescriptionCoverageTest(unittest.TestCase):
     def test_every_emitted_check_id_has_a_description(self) -> None:
         ids = emitted_check_ids()
 
-        self.assertEqual(len(ids), 35, sorted(ids))
+        self.assertEqual(len(ids), 36, sorted(ids))
         self.assertEqual(set(CHECK_DESCRIPTIONS), ids)
 
     def test_descriptions_are_multi_sentence_and_render_cleanly(self) -> None:

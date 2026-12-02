@@ -63,9 +63,9 @@ NEXT
   8. [moc-aws] Add a cert-manager policy entry for the hub. policy entry is not found; expected
   policy_name or cluster_subdomain names dizzy-infra. (after 4)
        guide: docs/infra-cluster-deployment.md → Cluster Configuration
-  9. [oac-apps] Create or complete values/dizzy-infra/hcp-config.yaml in CCI-MOC/oac-apps for
-  hub-wide HCP and secret-selector values. values/dizzy-infra/hcp-config.yaml is missing; expected
-  present. (after 4)
+  9. [oac-apps] Create or complete values/dizzy-infra/hcp-config.yaml or
+  values/dizzy-infra/local-cluster/hcp-config.yaml in CCI-MOC/oac-apps for HCP and secret-selector
+  values. values/dizzy-infra/hcp-config.yaml is missing; expected present. (after 4)
        guide: docs/infra-cluster-deployment.md → Cluster Configuration
   10. [oac-apps] Add Argo CD application manifests for the hub after its hosted-cluster, hub-wide
   component, and local-cluster values are present, and reference the correct clusters.
@@ -87,6 +87,8 @@ These are GitHub commit histories on main.
   https://github.com/CCI-MOC/oac-infra/commits/main/hub-images/inventory.yml
   moc-keycloak main.tf (shared by all clusters)
   https://github.com/CCI-MOC/moc-keycloak/commits/main/main.tf
+  moc-keycloak client_quay.tf (shared by all clusters)
+  https://github.com/CCI-MOC/moc-keycloak/commits/main/client_quay.tf
 
 Sources
 

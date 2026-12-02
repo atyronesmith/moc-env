@@ -170,7 +170,7 @@ class GeneratorSelectionTest(unittest.TestCase):
             "chart": "a", "application_set": "extra-set", "placement": "p-all",
             "feature_label": "baseline", "hub_values_file": False,
             "cluster_values_file": False, "unmet_required_values": [],
-            "component": True,
+            "component": True, "enabled": True,
         }])
         parsed = feature_charts.parse_application_set(template, "extra-set")
         self.assertEqual(parsed.placement, "p-all")
@@ -195,6 +195,41 @@ class GeneratorSelectionTest(unittest.TestCase):
                     "values/{{ $hub }}/{{`{{name}}`}}/accelerator.yaml",
                 )
                 self.assertEqual([row["chart"] for row in self.rows(text, feature=True)], ["a"])
+
+    def test_root_enabled_false_marks_a_selected_chart_disabled(self) -> None:
+        template = self.entry("p-all", ("a",), gate=False)
+        tree = {
+            "charts/a/values.yaml": {},
+            "values/hub-one/a.yaml": {},
+        }
+        texts = {
+            "charts/a/values.yaml": "enabled: false\n",
+            "values/hub-one/a.yaml": "enabled: true\n",
+        }
+        rows = feature_charts.workload_chart_rows(
+            tree,
+            "hub-one",
+            "worker-one",
+            {},
+            [feature_charts.Placement("p-all")],
+            [feature_charts.parse_application_set(template, "extra-set")],
+            lambda path: (texts.get(path), None),
+        )
+
+        self.assertEqual(rows[0]["chart"], "a")
+        self.assertTrue(rows[0]["enabled"])
+
+        texts["values/hub-one/a.yaml"] = "enabled: false\n"
+        rows = feature_charts.workload_chart_rows(
+            tree,
+            "hub-one",
+            "worker-one",
+            {},
+            [feature_charts.Placement("p-all")],
+            [feature_charts.parse_application_set(template, "extra-set")],
+            lambda path: (texts.get(path), None),
+        )
+        self.assertFalse(rows[0]["enabled"])
 
 
 class PlacementCheckTest(unittest.TestCase):
@@ -265,6 +300,43 @@ class RequiredValueTest(unittest.TestCase):
 
 
 class ChartValuesCheckTest(unittest.TestCase):
+    def test_disabled_chart_is_not_counted_or_required(self) -> None:
+        tree = {
+            "charts/example/values.yaml": {"path": "charts/example/values.yaml"},
+            "charts/example/templates/example.yaml": {
+                "path": "charts/example/templates/example.yaml"
+            },
+        }
+        application_set = feature_charts.ApplicationSet(
+            name="example-clusters",
+            placement="all-managed-clusters",
+            components=("example",),
+        )
+        cache = {
+            "charts/example/values.yaml": "enabled: false\n",
+            "charts/example/templates/example.yaml": (
+                '{{ required "missing" .Values.requiredValue }}\n'
+            ),
+        }
+        check = _feature_chart_values_check(
+            None,
+            tree,
+            "bu-ist-demo-infra",
+            "bu-ist-demo-workload0",
+            {},
+            [],
+            [application_set],
+            "values/bu-ist-demo-infra/local-cluster/acm-placements.yaml",
+            cache,
+            None,
+        )
+
+        self.assertEqual(check.state, "declared_in_main")
+        self.assertEqual(check.evidence["chart_count"], 0)
+        self.assertEqual(check.evidence["selected_chart_count"], 1)
+        self.assertEqual(check.evidence["disabled_charts"], ["example"])
+        self.assertIn("selected chart is disabled", check.reason)
+
     def test_values_file_for_unreceived_chart_is_advisory(self) -> None:
         tree = {
             "values/bu-ist-demo-infra/bu-ist-demo-workload0/orphan.yaml": {

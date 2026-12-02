@@ -51,9 +51,10 @@ NEXT
   values/bu-ist-demo-infra/local-cluster/user-workload-monitoring.yaml is missing; expected present.
   (after 2)
        guide: docs/infra-cluster-deployment.md → Cluster Configuration
-  4. [oac-apps] Create or complete values/bu-ist-demo-infra/hcp-config.yaml in CCI-MOC/oac-apps for
-  hub-wide HCP and secret-selector values. values/bu-ist-demo-infra/hcp-config.yaml is missing;
-  expected present. (after 2)
+  4. [oac-apps] Create or complete values/bu-ist-demo-infra/hcp-config.yaml or
+  values/bu-ist-demo-infra/local-cluster/hcp-config.yaml in CCI-MOC/oac-apps for HCP and
+  secret-selector values. values/bu-ist-demo-infra/hcp-config.yaml is missing; expected present.
+  (after 2)
        guide: docs/infra-cluster-deployment.md → Cluster Configuration
   5. [oac-apps] Add Argo CD application manifests for the hub after its hosted-cluster, hub-wide
   component, and local-cluster values are present, and reference the correct clusters.
@@ -89,6 +90,8 @@ These are GitHub commit histories on main.
   https://github.com/CCI-MOC/oac-infra/commits/main/hub-images/inventory.yml
   moc-keycloak main.tf (shared by all clusters)
   https://github.com/CCI-MOC/moc-keycloak/commits/main/main.tf
+  moc-keycloak client_quay.tf (shared by all clusters)
+  https://github.com/CCI-MOC/moc-keycloak/commits/main/client_quay.tf
 
 Sources
 
@@ -246,9 +249,10 @@ FAIL: Hub-wide component values — None of the 1 required file exist in main un
   read.
 
 Source: CCI-MOC/oac-apps · values/bu-ist-demo-infra @ main (3333333)
-Verifies: Lists the CCI-MOC/oac-apps tree and requires values/bu-ist-demo-infra/hcp-config.yaml for
-  hub-wide HCP and secret-selector values. The check passes when that path exists in `main`; the
-  file is never opened.
+Verifies: Lists the CCI-MOC/oac-apps tree and requires HCP configuration at either
+  values/bu-ist-demo-infra/hcp-config.yaml or
+  values/bu-ist-demo-infra/local-cluster/hcp-config.yaml. The check passes when at least one of
+  those paths exists in `main`; the file is never opened.
 Not verified: Only path existence is tested; the file contents are not read, so the HCP and
   secret-selector keys are never checked.
 
