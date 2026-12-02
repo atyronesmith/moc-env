@@ -65,7 +65,68 @@ class CliDispatchTest(unittest.TestCase):
             "moc-env status-workload bu-ist-demo --workload workload0",
             stdout,
         )
+        self.assertIn("Estimated access (derived from repository values)", stdout)
+        self.assertIn(
+            "https://console-openshift-console.apps.bu-ist-demo.int.massopen.cloud",
+            stdout,
+        )
+        self.assertIn(
+            "https://console-openshift-console.apps.bu-ist-demo-workload0.int.massopen.cloud",
+            stdout,
+        )
         self.assertEqual(stderr, "")
+
+    def test_interactive_progress_reuses_one_line(self) -> None:
+        class InteractiveStderr(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        stderr = InteractiveStderr()
+        with patch.object(cli_support.sys, "stderr", stderr):
+            reporter = cli_support.ProgressReporter()
+            reporter("Observation", "read", "CCI-MOC/oac-infra", "infra/a.yaml")
+            reporter("Observation", "read", "CCI-MOC/oac-apps", "apps/b.yaml")
+            reporter.clear()
+
+        output = stderr.getvalue()
+        self.assertNotIn("\n", output)
+        self.assertEqual(output.count("\r\033[K"), 3)
+        self.assertIn("Step 1", output)
+        self.assertIn("Step 2", output)
+        self.assertTrue(output.endswith("\r\033[K"))
+
+    def test_verbose_progress_keeps_one_line_per_step(self) -> None:
+        stderr = io.StringIO()
+        with patch.object(cli_support.sys, "stderr", stderr):
+            reporter = cli_support.ProgressReporter(verbose=True)
+            reporter("Observation", "read", "CCI-MOC/oac-infra", "infra/a.yaml")
+            reporter("Observation", "read", "CCI-MOC/oac-apps", "apps/b.yaml")
+            reporter.clear()
+
+        output = stderr.getvalue()
+        self.assertEqual(output.count("\n"), 2)
+        self.assertNotIn("\r", output)
+
+    def test_write_output_clears_interactive_progress_before_report(self) -> None:
+        class InteractiveStderr(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        class Args:
+            output = None
+
+        stdout = io.StringIO()
+        stderr = InteractiveStderr()
+        with (
+            patch.object(cli_support.sys, "stderr", stderr),
+            contextlib.redirect_stdout(stdout),
+        ):
+            reporter = cli_support.ProgressReporter()
+            reporter("Observation", "read", "CCI-MOC/oac-infra", "infra/a.yaml")
+            self.assertEqual(cli_support.write_output(Args(), "REPORT\n", "status report"), 0)
+
+        self.assertEqual(stdout.getvalue(), "REPORT\n")
+        self.assertTrue(stderr.getvalue().endswith("\r\033[K"))
 
     def test_diff_complete_and_incomplete_fixture_exits_zero(self) -> None:
         class AlternatingDiffClient(FullyConfiguredFakeGitHubClient):
@@ -230,8 +291,29 @@ class CliDispatchTest(unittest.TestCase):
         self.assertEqual(clusters[0]["environment"], "bu-ist-demo")
         self.assertEqual(clusters[0]["cluster"], "bu-ist-demo-infra")
         self.assertEqual(clusters[0]["type"], "hub")
+        self.assertEqual(
+            clusters[0]["console_url"],
+            "https://console-openshift-console.apps.bu-ist-demo.int.massopen.cloud",
+        )
+        self.assertEqual(
+            clusters[0]["api_url"],
+            "https://api.bu-ist-demo.int.massopen.cloud:6443",
+        )
+        self.assertEqual(
+            clusters[0]["api_internal_url"],
+            "https://api-int.bu-ist-demo.int.massopen.cloud:6443",
+        )
         self.assertEqual(clusters[1]["cluster"], "bu-ist-demo-workload0")
         self.assertEqual(clusters[1]["type"], "workload")
+        self.assertEqual(
+            clusters[1]["console_url"],
+            "https://console-openshift-console.apps.bu-ist-demo-workload0.int.massopen.cloud",
+        )
+        self.assertEqual(
+            clusters[1]["api_url"],
+            "https://api-external-bu-ist-demo-workload0.hcp.bu-ist-demo.int.massopen.cloud:6443",
+        )
+        self.assertIsNone(clusters[1]["api_internal_url"])
 
     def test_list_workload_command_targets_exact_cluster(self) -> None:
         exit_code, stdout, _ = self.run_cli(

@@ -44,6 +44,7 @@ from .observed import (
     read_environment_observation,
 )
 from .phases import annotate_and_sort_checks
+from .repositories import OAC_APPS_REPOSITORY
 from .registry import DEFAULT_REGISTRY_PATH, EnvironmentRegistry, RegistryError
 from .suggestions import attach_suggestions
 
@@ -210,6 +211,118 @@ def list_environments(
                 }
             )
     return clusters
+
+
+def _yaml_mapping(client: GitHubClient, repository: str, path: str) -> dict[str, Any]:
+    try:
+        text = client.get_file(repository, path)
+    except (GitHubError, OSError):
+        return {}
+    try:
+        value = yaml.safe_load(text) if text else None
+    except yaml.YAMLError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def with_estimated_access(
+    client: GitHubClient,
+    environments: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Add repository-derived domain and console fields to list rows."""
+
+    trees: dict[str, dict[str, Any]] = {}
+
+    def mapping(repository: str, path: str) -> dict[str, Any]:
+        if repository not in trees:
+            try:
+                trees[repository] = client.get_tree(repository)
+            except (GitHubError, OSError):
+                trees[repository] = {}
+        if path not in trees[repository]:
+            return {}
+        return _yaml_mapping(client, repository, path)
+
+    hub_clusters = {
+        row["environment"]: row["cluster"]
+        for row in environments
+        if row.get("type") == "hub"
+    }
+    hub_values = {
+        environment: mapping(
+            OAC_INFRA_REPOSITORY,
+            f"hub-images/group_vars/{hub_cluster}/vars.yml",
+        )
+        for environment, hub_cluster in hub_clusters.items()
+    }
+    hosted_defaults = {
+        environment: _yaml_mapping(
+            client,
+            OAC_APPS_REPOSITORY,
+            f"hosted-clusters/{hub_cluster}/values.yaml",
+        )
+        for environment, hub_cluster in hub_clusters.items()
+    }
+
+    enriched: list[dict[str, Any]] = []
+    for row in environments:
+        values = hub_values.get(row["environment"], {})
+        hosted = hosted_defaults.get(row["environment"], {})
+        if row.get("type") == "hub":
+            prefix = values.get("cluster_domain_name")
+            base_domain = values.get("base_domain")
+            cluster_domain = (
+                f"{prefix}.{base_domain}"
+                if isinstance(prefix, str) and isinstance(base_domain, str)
+                else None
+            )
+            console_url = (
+                f"https://console-openshift-console.apps.{cluster_domain}"
+                if cluster_domain
+                else None
+            )
+            api_url = (
+                f"https://api.{cluster_domain}:6443" if cluster_domain else None
+            )
+            api_internal_url = (
+                f"https://api-int.{cluster_domain}:6443"
+                if cluster_domain
+                else None
+            )
+        else:
+            prefix = row["cluster"]
+            base_domain = hosted.get("baseDomain") or values.get("base_domain")
+            apps_domain = (
+                f"apps.{prefix}.{base_domain}"
+                if isinstance(prefix, str) and isinstance(base_domain, str)
+                else None
+            )
+            console_url = (
+                f"https://console-openshift-console.{apps_domain}"
+                if apps_domain
+                else None
+            )
+            internal_domain = hosted.get("hcpInternalDomain")
+            external_domain = effective_hcp_external_domain(hosted)
+            api_url = (
+                f"https://api-external-{prefix}.{external_domain}:6443"
+                if isinstance(prefix, str) and isinstance(external_domain, str)
+                else None
+            )
+            api_internal_url = (
+                f"https://api-internal-{prefix}.{internal_domain}:6443"
+                if isinstance(prefix, str) and isinstance(internal_domain, str)
+                else None
+            )
+        enriched.append(
+            {
+                **row,
+                "console_url": console_url,
+                "api_url": api_url,
+                "api_internal_url": api_internal_url,
+            }
+        )
+    return enriched
 
 
 def _boot_image_state(

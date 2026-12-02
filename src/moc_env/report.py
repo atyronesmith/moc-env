@@ -3,12 +3,66 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
+import sys
 import textwrap
+from contextvars import ContextVar
 from typing import Any
 
 from .github import github_url
 from .report_fields import field_rows, failing_field_rows, plain
-from .text_table import append_text_table, render_text_table as _text_table
+from .text_table import (
+    append_text_table as _append_text_table_impl,
+    render_text_table as _render_text_table,
+)
+
+
+REPORT_TEXT_WIDTH = 100
+REPORT_LIST_TEXT_WIDTH = 130
+MAX_REPORT_TEXT_WIDTH = 160
+_TEXT_WIDTH: ContextVar[int] = ContextVar(
+    "moc_env_report_text_width", default=REPORT_TEXT_WIDTH
+)
+
+
+def report_text_width(
+    stream: Any | None = None,
+    *,
+    default: int = REPORT_TEXT_WIDTH,
+) -> int:
+    """Return the report width for an interactive stream or the stable default."""
+
+    selected = sys.stdout if stream is None else stream
+    try:
+        interactive = selected.isatty()
+    except (AttributeError, OSError):
+        interactive = False
+    if not interactive:
+        return default
+    columns = shutil.get_terminal_size((default, 24)).columns
+    return max(20, min(columns - 1, MAX_REPORT_TEXT_WIDTH))
+
+
+def _text_table(
+    headers: list[str] | tuple[str, ...],
+    rows: Any,
+    **options: Any,
+) -> list[str]:
+    options.setdefault("max_width", _TEXT_WIDTH.get())
+    options.setdefault("fill_width", True)
+    return _render_text_table(headers, rows, **options)
+
+
+def _append_text_table(
+    lines: list[str],
+    headers: list[str] | tuple[str, ...],
+    rows: Any,
+    **options: Any,
+) -> None:
+    options.setdefault("max_width", _TEXT_WIDTH.get())
+    options.setdefault("fill_width", True)
+    _append_text_table_impl(lines, headers, rows, **options)
 
 
 STATE_SYMBOLS = {
@@ -597,9 +651,11 @@ def _symbol(state: str) -> str:
 def _wrap(
     text: str,
     indent: int = 0,
-    width: int = 96,
+    width: int | None = None,
     continuation_indent: int | None = None,
 ) -> list[str]:
+    if width is None:
+        width = _TEXT_WIDTH.get()
     prefix = " " * indent
     continuation = " " * (indent if continuation_indent is None else continuation_indent)
     return textwrap.wrap(
@@ -607,7 +663,7 @@ def _wrap(
         width=width,
         initial_indent=prefix,
         subsequent_indent=continuation,
-        break_long_words=True,
+        break_long_words=False,
         break_on_hyphens=False,
     ) or [prefix]
 
@@ -1423,30 +1479,28 @@ def _detail_section(check: dict[str, Any]) -> list[str]:
     )
     short_sha = source.get("sha", "")[:7] or "-"
     lines = [
-        "-" * 100,
+        "-" * _TEXT_WIDTH.get(),
         *_wrap(
             f"{_check_symbol(check)}: "
             f"{check['check']} — {_rendered_check_reason(check)}",
             0,
-            width=104,
             continuation_indent=2,
         ),
         "",
         *_wrap(
             f"Source: {check['repository']} · {check['path']} @ {check['ref']} ({short_sha})",
             0,
-            width=104,
             continuation_indent=2,
         ),
     ]
     management = _management_summary(check)
     if management:
-        lines.extend(_wrap(management, 0, width=104, continuation_indent=2))
+        lines.extend(_wrap(management, 0, continuation_indent=2))
     verifies, not_verified, input_heading = _agent_input_descriptions(check)
     if verifies:
-        lines.extend(_wrap(f"Verifies: {verifies}", 0, width=104, continuation_indent=2))
+        lines.extend(_wrap(f"Verifies: {verifies}", 0, continuation_indent=2))
     if not_verified:
-        lines.extend(_wrap(f"Not verified: {not_verified}", 0, width=104, continuation_indent=2))
+        lines.extend(_wrap(f"Not verified: {not_verified}", 0, continuation_indent=2))
     if check.get("id") == "workload.agent_labels_inputs":
         lines.extend(["", f"  {input_heading}"])
     if check.get("id", "").endswith(".inventory"):
@@ -1492,7 +1546,7 @@ def _count_phrase(count: int, singular: str, plural: str) -> str:
     return f"{count} {singular if count == 1 else plural}"
 
 
-def render_text(
+def _render_text_body(
     report: dict[str, Any],
     details: bool = False,
 ) -> str:
@@ -1589,7 +1643,7 @@ def render_text(
                     cell = f"{word:<7} {detail}"
                 cells.append(cell)
             table_rows.append([label, *cells])
-        append_text_table(lines, ["PHASE", *(header for header, _ in columns)], table_rows)
+        _append_text_table(lines, ["PHASE", *(header for header, _ in columns)], table_rows)
         lines.extend(_unknown_reason_lines(phase_checks))
 
     if scope in {"environment", "hub"}:
@@ -1692,6 +1746,72 @@ def render_text(
         lines.extend(["", "DETAILED CHECKS", ""])
         for check in checks:
             lines.extend(_detail_section({**check, "_sources": (report.get("metadata") or {}).get("sources", [])}))
+    return "\n".join(line.rstrip() for line in lines).rstrip() + "\n"
+
+
+def _is_table_rule(line: str) -> bool:
+    return re.fullmatch(r"\s*─+(?:  ─+)*\s*", line) is not None
+
+
+def _wrap_non_table_lines(text: str, width: int) -> list[str]:
+    """Wrap prose to the same outer width used by the text tables."""
+
+    lines = text.splitlines()
+    protected: set[int] = set()
+    index = 0
+    while index < len(lines) - 1:
+        if lines[index].strip() and _is_table_rule(lines[index + 1]):
+            protected.update({index, index + 1})
+            index += 2
+            while index < len(lines) and lines[index].strip():
+                protected.add(index)
+                index += 1
+            continue
+        index += 1
+
+    wrapped_lines: list[str] = []
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        rule = (
+            len(stripped) > 1
+            and stripped[0] in "-=_*"
+            and stripped == stripped[0] * len(stripped)
+        )
+        if index in protected or len(line) <= width or rule:
+            wrapped_lines.append(line)
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        content = line[indent:]
+        if not content:
+            wrapped_lines.append(line)
+            continue
+        wrapped_lines.extend(
+            textwrap.wrap(
+                content,
+                width=width,
+                initial_indent=" " * indent,
+                subsequent_indent=" " * indent,
+                break_long_words=False,
+                break_on_hyphens=False,
+            )
+            or [line]
+        )
+    return wrapped_lines
+
+
+def render_text(
+    report: dict[str, Any],
+    details: bool = False,
+    *,
+    width: int = REPORT_TEXT_WIDTH,
+) -> str:
+    content_width = max(1, width)
+    token = _TEXT_WIDTH.set(content_width)
+    try:
+        text = _render_text_body(report, details)
+    finally:
+        _TEXT_WIDTH.reset(token)
+    lines = _wrap_non_table_lines(text, content_width)
     return "\n".join(line.rstrip() for line in lines).rstrip() + "\n"
 
 
@@ -2622,7 +2742,7 @@ def render_json(report: dict[str, Any]) -> str:
     return json.dumps(report, indent=2, sort_keys=True) + "\n"
 
 
-def render_environment_list_text(environments: list[dict[str, Any]]) -> str:
+def _render_environment_list_text_body(environments: list[dict[str, Any]]) -> str:
     lines = [
         "=" * 78,
         "Defined MOC environment clusters",
@@ -2643,11 +2763,31 @@ def render_environment_list_text(environments: list[dict[str, Any]]) -> str:
                 + (f" ({environment['note']})" if environment.get("note") else ""),
             ]
         )
-    append_text_table(
+    _append_text_table(
         lines,
         ["Environment", "Cluster", "Type", "Status command"],
         rows,
-        max_width=130,
+        max_width=_TEXT_WIDTH.get(),
+    )
+
+    lines.extend(["", "Estimated access (derived from repository values)", ""])
+    access_labels = (
+        ("Console:", "console_url"),
+        ("API:", "api_url"),
+        ("Internal:", "api_internal_url"),
+    )
+    for environment in environments:
+        lines.append(f"  {environment['cluster']} ({environment['type']})")
+        for label, key in access_labels:
+            lines.append(f"    {label:<9} {environment.get(key) or '-'}")
+        lines.append("")
+    lines.extend(
+        [
+            "Access URLs are estimates: they use OpenShift's default console and API "
+            "hostnames with the standard 6443 API port. Verify with: "
+            "oc get route console -n openshift-console and "
+            "oc get infrastructure cluster -o jsonpath='{.status.apiServerURL}'",
+        ]
     )
 
     if lines[-1] != "":
@@ -2663,6 +2803,21 @@ def render_environment_list_text(environments: list[dict[str, Any]]) -> str:
         ]
     )
     return "\n".join(lines).rstrip() + "\n"
+
+
+def render_environment_list_text(
+    environments: list[dict[str, Any]],
+    *,
+    width: int = REPORT_LIST_TEXT_WIDTH,
+) -> str:
+    content_width = max(1, width)
+    token = _TEXT_WIDTH.set(content_width)
+    try:
+        text = _render_environment_list_text_body(environments)
+    finally:
+        _TEXT_WIDTH.reset(token)
+    lines = _wrap_non_table_lines(text, content_width)
+    return "\n".join(line.rstrip() for line in lines).rstrip() + "\n"
 
 
 def render_environment_list_json(environments: list[dict[str, Any]]) -> str:

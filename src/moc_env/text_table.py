@@ -17,6 +17,7 @@ def render_text_table(
     indent: int = 2,
     max_width: int = 100,
     center_values: frozenset[str] = frozenset(),
+    fill_width: bool = False,
 ) -> list[str]:
     """Render a table with wrapped cells and a ruled header."""
 
@@ -30,6 +31,12 @@ def render_text_table(
     available = max(column_count * 4, max_width - indent - separator_width)
     if sum(natural) <= available:
         widths = natural
+        if fill_width and sum(widths) < available:
+            extra = available - sum(widths)
+            share, remainder = divmod(extra, column_count)
+            widths = [width + share for width in widths]
+            for index in range(remainder):
+                widths[index] += 1
     else:
         widths = natural[:]
         minimum = [

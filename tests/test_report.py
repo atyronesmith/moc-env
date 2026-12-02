@@ -3,9 +3,18 @@ from __future__ import annotations
 import unittest
 import re
 import copy
+import os
+from unittest.mock import patch
 
 from moc_env.model import CheckResult, Environment, StatusReport
-from moc_env.report import _phase_cell, _text_table, render_json, render_markdown, render_text
+from moc_env.report import (
+    _phase_cell,
+    _text_table,
+    render_json,
+    render_markdown,
+    render_text,
+    report_text_width,
+)
 
 
 class ReportRenderingTest(unittest.TestCase):
@@ -255,6 +264,43 @@ class ReportRenderingTest(unittest.TestCase):
         self.assertNotIn("DETAILED CHECKS", rendered)
         self.assertLessEqual(len(rendered.splitlines()), 60)
         self.assertIn("hub-specific discovery ISO", rendered)
+
+    def test_text_wraps_to_requested_width_and_tables_fill_it(self) -> None:
+        for width in (72, 100, 120):
+            with self.subTest(width=width):
+                rendered = render_text(self.report, details=True, width=width)
+                lines = rendered.splitlines()
+                self.assertTrue(
+                    all(
+                        len(line) <= width
+                        or any(len(token) > width for token in line.split())
+                        for line in lines
+                    )
+                )
+                rules = [line for line in lines if "─" in line]
+                self.assertTrue(rules)
+                self.assertTrue(all(len(line) == width for line in rules))
+
+    def test_report_text_width_tracks_interactive_terminal(self) -> None:
+        class Stream:
+            def __init__(self, interactive: bool) -> None:
+                self.interactive = interactive
+
+            def isatty(self) -> bool:
+                return self.interactive
+
+        with patch(
+            "moc_env.report.shutil.get_terminal_size",
+            return_value=os.terminal_size((140, 24)),
+        ):
+            self.assertEqual(report_text_width(Stream(True)), 139)
+            self.assertEqual(report_text_width(Stream(False)), 100)
+
+        with patch(
+            "moc_env.report.shutil.get_terminal_size",
+            return_value=os.terminal_size((400, 24)),
+        ):
+            self.assertEqual(report_text_width(Stream(True)), 160)
 
     def test_markdown_is_verbose_and_actionable(self) -> None:
         rendered = render_markdown(self.report)

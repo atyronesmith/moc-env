@@ -96,7 +96,11 @@ Discovers hub and workload clusters from `oac-infra` inventory and the packaged
 environment registry. The output is one row per cluster with the environment
 base name, full cluster name, `hub` or `workload` type, source path, and the
 scoped status command to run next. It also refreshes the user-local environment
-cache used by shell completion.
+cache used by shell completion. A second section estimates each cluster's console,
+external API, and internal API URLs from hub-image variables and `oac-apps`
+hosted-cluster defaults. URLs use OpenShift's default route/API names and the
+standard `:6443` API port, and should be verified against the live cluster. The
+JSON form includes `console_url`, `api_url`, and `api_internal_url` fields.
 
 Formats: text, JSON. Reads GitHub. Exit `0` on success, `2` on repository or
 credential failure.
@@ -116,11 +120,17 @@ summaries, blocking and advisory gaps, next actions, and checks that cannot be
 proven from repositories.
 
 Options: `--issue`, `--details`, `--fail-on`, `--no-prs`/`--prs`, `--ref`,
-formats, output, cache, backend, credentials. Pull requests are skipped when
-unauthenticated unless `--prs` is explicit.
+formats, output, cache, backend, credentials, and `--verbose`. On an
+interactive terminal, progress updates a single stderr line in place and is
+cleared before the report; `--verbose` prints one line per step instead.
+Redirected stderr stays quiet unless `--verbose` is given. Pull requests are
+skipped when unauthenticated unless `--prs` is explicit.
 
 Formats: text, JSON, Markdown. Exit `0` after a successful report by default;
-`--fail-on blocking` or `--fail-on advisory` makes matching gaps exit `1`.
+`--fail-on blocking` or `--fail-on advisory` makes matching gaps exit `1`. Text
+reports use the terminal width, up to 160 columns, for both table columns and
+wrapped prose; redirected output and `--output` files use 100 columns so the
+rendering stays stable.
 
 ### `moc-env status-hub [ENVIRONMENT]` and `moc-env status-workload [ENVIRONMENT]`
 

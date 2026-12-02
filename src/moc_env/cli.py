@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
-from .checks import Clock, StatusChecker, list_environments
+from .checks import Clock, StatusChecker, list_environments, with_estimated_access
 from .chart_reference import missing_description_warnings
 from .charts import (
     ChartInventoryError,
@@ -50,7 +50,16 @@ from .observed import discover_workload_clusters, read_apps_observation, read_ch
 from .plan import build_infra_change_plan, render_change_plan_json, render_change_plan_markdown, render_change_plan_text
 from .registry import DEFAULT_REGISTRY_PATH, EnvironmentRegistry, RegistryError
 from .repositories import status_request_urls
-from .report import render_environment_list_json, render_environment_list_text, render_json, render_markdown, render_text
+from .report import (
+    REPORT_LIST_TEXT_WIDTH,
+    REPORT_TEXT_WIDTH,
+    render_environment_list_json,
+    render_environment_list_text,
+    render_json,
+    render_markdown,
+    render_text,
+    report_text_width,
+)
 from .cli_support import (
     ProgressReporter,
     _print_unauthenticated_warning,
@@ -312,10 +321,21 @@ def _completion_handler(args: argparse.Namespace, **_context: Any) -> int:
     return 0
 
 
+def _text_output_width(
+    args: argparse.Namespace,
+    *,
+    default: int = REPORT_TEXT_WIDTH,
+) -> int:
+    if getattr(args, "output", None):
+        return default
+    return report_text_width(default=default)
+
+
 def _list_handler(args: argparse.Namespace, **_context: Any) -> int:
     client = _new_github_client(args, _resolve_github_token(args))
     try:
         environments = list_environments(client, _context.get("registry"))
+        environments = with_estimated_access(client, environments)
     except (GitHubError, RateLimitError) as exc:
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
@@ -323,7 +343,14 @@ def _list_handler(args: argparse.Namespace, **_context: Any) -> int:
         write_environment_cache(environments)
     except OSError as exc:
         print(f"moc-env: could not write environment cache: {exc}", file=sys.stderr)
-    rendered = render_environment_list_json(environments) if args.format == "json" else render_environment_list_text(environments)
+    rendered = (
+        render_environment_list_json(environments)
+        if args.format == "json"
+        else render_environment_list_text(
+            environments,
+            width=_text_output_width(args, default=REPORT_LIST_TEXT_WIDTH),
+        )
+    )
     if getattr(args, "output", None):
         return write_output(args, rendered, f"{args.format} environment list")
     print(rendered, end="")
@@ -375,6 +402,7 @@ def _document_values_handler(args: argparse.Namespace, **_context: Any) -> int:
         observation = read_chart_values_reference_observation(client, progress=ProgressReporter())
         rendered = render_chart_values_markdown(observation)
     except (GitHubError, RateLimitError) as exc:
+        ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
     return write_output(args, rendered, "chart-values reference")
@@ -385,6 +413,7 @@ def _render_export(args: argparse.Namespace, render: Callable[[ApiGitHubClient, 
     try:
         return write_output(args, render(client, ProgressReporter()), label)
     except (GitHubError, RateLimitError) as exc:
+        ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
 
@@ -483,6 +512,7 @@ def _load_infra_comparison(args: argparse.Namespace) -> tuple[Any, Any, Any] | N
         apps = None if args.no_prs else read_apps_observation(client, environment, progress=progress)
         return document, environment, compare_infra(document, environment, infra, apps)
     except (GitHubError, RateLimitError) as exc:
+        ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)
         return None
 
@@ -536,6 +566,7 @@ def _check_workload_handler(args: argparse.Namespace, **_context: Any) -> int:
         apps = read_apps_observation(client, environment, progress=progress, include_pull_requests=not args.no_prs)
         comparison = compare_workload(document, infra, apps)
     except (GitHubError, RateLimitError) as exc:
+        ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
     return _write_comparison(args, comparison)
@@ -558,6 +589,7 @@ def _check_environment_handler(args: argparse.Namespace, **_context: Any) -> int
         apps = read_apps_observation(client, environment, progress=progress, include_pull_requests=not args.no_prs)
         comparison = compare_environment(document, environment, issue, infra, apps)
     except (GitHubError, RateLimitError) as exc:
+        ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
     return _write_comparison(args, comparison)
@@ -660,9 +692,11 @@ def _charts_handler(
             test_clusters=registry.test_clusters,
         )
     except (ChartInventoryError, RegistryError) as exc:
+        ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
     except (GitHubError, RateLimitError) as exc:
+        ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
     rendered = render_chart_inventory(
@@ -751,6 +785,7 @@ def _status_handler(
         else:
             report = checker.run_workload(environment, workload=selected_workload)
     except (CredentialError, GitHubError) as exc:
+        ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
     report = replace(
@@ -775,7 +810,11 @@ def _status_handler(
     elif args.format == "markdown":
         rendered = render_markdown(report_dict)
     else:
-        rendered = render_text(report_dict, details=args.details)
+        rendered = render_text(
+            report_dict,
+            details=args.details,
+            width=_text_output_width(args),
+        )
     exit_code = write_output(args, rendered, f"{args.format} report")
     if exit_code:
         return exit_code

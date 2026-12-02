@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from moc_env.checks import StatusChecker
+from moc_env.checks import StatusChecker, with_estimated_access
 from moc_env.registry import EnvironmentRegistry
 from moc_env.checks import list_environments
 from moc_env.model import Environment
@@ -455,6 +455,114 @@ class StatusCheckerTest(unittest.TestCase):
                 "source_repository": "CCI-MOC/oac-infra",
                 "source_path": "infra/inventory/00hosts.yaml",
             },
+        )
+
+    def test_estimated_access_derives_hub_and_workload_console_urls(self) -> None:
+        client = FakeGitHubClient()
+        rows = with_estimated_access(client, list_environments(client))
+
+        self.assertEqual(
+            rows[0]["api_url"], "https://api.bu-ist-demo.int.massopen.cloud:6443"
+        )
+        self.assertEqual(
+            rows[0]["api_internal_url"],
+            "https://api-int.bu-ist-demo.int.massopen.cloud:6443",
+        )
+        self.assertEqual(
+            rows[1]["console_url"],
+            "https://console-openshift-console.apps.bu-ist-demo-workload0.int.massopen.cloud",
+        )
+        self.assertEqual(
+            rows[1]["api_url"],
+            "https://api-external-bu-ist-demo-workload0.hcp.bu-ist-demo.int.massopen.cloud:6443",
+        )
+        self.assertIsNone(rows[1]["api_internal_url"])
+
+    def test_estimated_access_matches_official_api_urls(self) -> None:
+        class OfficialAccessClient:
+            files = {
+                "CCI-MOC/oac-infra": {
+                    "hub-images/group_vars/oac-dev-infra/vars.yml": (
+                        "cluster_domain_name: infra\n"
+                        "base_domain: oac.int.massopen.cloud\n"
+                    ),
+                    "hub-images/group_vars/oac-prod-infra/vars.yml": (
+                        "cluster_domain_name: infra\n"
+                        "base_domain: oac.ocp.massopen.cloud\n"
+                    ),
+                    "hub-images/group_vars/bu-ist-demo-infra/vars.yml": (
+                        "cluster_domain_name: bu-ist-demo\n"
+                        "base_domain: int.massopen.cloud\n"
+                    ),
+                },
+                "CCI-MOC/oac-apps": {
+                    "hosted-clusters/oac-dev-infra/values.yaml": (
+                        "hcpInternalDomain: hcp-int.oac.int.massopen.cloud\n"
+                        "hcpExternalDomain: hcp.oac.int.massopen.cloud\n"
+                        "baseDomain: hcp.oac.int.massopen.cloud\n"
+                    ),
+                    "hosted-clusters/oac-prod-infra/values.yaml": (
+                        "hcpInternalDomain: hcp-int.oac.massopen.cloud\n"
+                        "hcpExternalDomain: hcp.oac.massopen.cloud\n"
+                        "baseDomain: hcp.oac.massopen.cloud\n"
+                    ),
+                    "hosted-clusters/bu-ist-demo-infra/values.yaml": (
+                        "hcpInternalDomain: hcp-int.bu-ist-demo.int.massopen.cloud\n"
+                        "hcpExternalDomain: hcp.bu-ist-demo.int.massopen.cloud\n"
+                        "baseDomain: hcp.bu-ist-demo.int.massopen.cloud\n"
+                    ),
+                },
+            }
+
+            def get_tree(self, repository: str, ref: str = "main"):
+                return {
+                    path: {"path": path}
+                    for path in self.files.get(repository, {})
+                }
+
+            def get_file(self, repository: str, path: str, ref: str = "main") -> str:
+                return self.files[repository][path]
+
+        rows = with_estimated_access(
+            OfficialAccessClient(),
+            [
+                {"environment": "oac-dev", "cluster": "oac-dev-infra", "type": "hub"},
+                {"environment": "oac-dev", "cluster": "oac-dev-workload0", "type": "workload"},
+                {"environment": "oac-prod", "cluster": "oac-prod-infra", "type": "hub"},
+                {"environment": "oac-prod", "cluster": "oac-prod-workload0", "type": "workload"},
+                {"environment": "bu-ist-demo", "cluster": "bu-ist-demo-infra", "type": "hub"},
+                {"environment": "bu-ist-demo", "cluster": "bu-ist-demo-workload0", "type": "workload"},
+            ],
+        )
+
+        self.assertEqual(
+            {row["cluster"]: row["api_url"] for row in rows},
+            {
+                "oac-dev-infra": "https://api.infra.oac.int.massopen.cloud:6443",
+                "oac-dev-workload0": "https://api-external-oac-dev-workload0.hcp.oac.int.massopen.cloud:6443",
+                "oac-prod-infra": "https://api.infra.oac.ocp.massopen.cloud:6443",
+                "oac-prod-workload0": "https://api-external-oac-prod-workload0.hcp.oac.massopen.cloud:6443",
+                "bu-ist-demo-infra": "https://api.bu-ist-demo.int.massopen.cloud:6443",
+                "bu-ist-demo-workload0": "https://api-external-bu-ist-demo-workload0.hcp.bu-ist-demo.int.massopen.cloud:6443",
+            },
+        )
+        self.assertEqual(
+            next(row for row in rows if row["cluster"] == "bu-ist-demo-workload0")[
+                "api_internal_url"
+            ],
+            "https://api-internal-bu-ist-demo-workload0.hcp-int.bu-ist-demo.int.massopen.cloud:6443",
+        )
+        self.assertEqual(
+            next(row for row in rows if row["cluster"] == "bu-ist-demo-infra")[
+                "console_url"
+            ],
+            "https://console-openshift-console.apps.bu-ist-demo.int.massopen.cloud",
+        )
+        self.assertEqual(
+            next(row for row in rows if row["cluster"] == "bu-ist-demo-workload0")[
+                "console_url"
+            ],
+            "https://console-openshift-console.apps.bu-ist-demo-workload0.hcp.bu-ist-demo.int.massopen.cloud",
         )
 
     def test_read_infra_observation_normalizes_repository_inputs(self) -> None:

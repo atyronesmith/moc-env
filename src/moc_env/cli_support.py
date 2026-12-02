@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -140,7 +141,11 @@ def configure_status(parser: argparse.ArgumentParser) -> None:
         default="never",
         help="Exit 1 when a status report has this severity or higher (default: never)",
     )
-    parser.add_argument("--verbose", action="store_true", help="Show progress on stderr even when stderr is not a terminal")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print one progress line per step, even when stderr is not a terminal",
+    )
     add_credential_arguments(parser)
     add_output(
         parser,
@@ -258,17 +263,46 @@ def diff_handler(
 
 
 class ProgressReporter:
+    _active: set["ProgressReporter"] = set()
+
     def __init__(self, verbose: bool = False) -> None:
         self.step = 0
         self.verbose = verbose
+        self.interactive = not verbose and sys.stderr.isatty()
+        self._line_active = False
 
     def __call__(self, stage: str, action: str, repository: str, path: str) -> None:
         self.step += 1
-        if self.verbose or sys.stderr.isatty():
-            print(f"▶ Step {self.step}: {stage} — {action} ({repository}/{path})", file=sys.stderr)
+        message = f"▶ Step {self.step}: {stage} — {action} ({repository}/{path})"
+        if self.verbose:
+            print(message, file=sys.stderr)
+        elif self.interactive:
+            columns = shutil.get_terminal_size((80, 24)).columns
+            if columns > 1:
+                message = message[: columns - 1]
+            sys.stderr.write(f"\r\033[K{message}")
+            sys.stderr.flush()
+            self._line_active = True
+            self._active.add(self)
+
+    def clear(self) -> None:
+        """Remove an in-place progress line so the report can use that row."""
+
+        if not self._line_active:
+            return
+        sys.stderr.write("\r\033[K")
+        sys.stderr.flush()
+        self._line_active = False
+        type(self)._active.discard(self)
+
+    @classmethod
+    def clear_all(cls) -> None:
+        for reporter in tuple(cls._active):
+            reporter.clear()
 
 
 def write_output(args: argparse.Namespace, rendered: str, label: str) -> int:
+    ProgressReporter.clear_all()
     if not args.output:
         print(rendered, end="")
         return 0
@@ -345,6 +379,7 @@ def resolve_github_token(args: argparse.Namespace) -> str | None:
 
 
 def _print_unauthenticated_warning(remaining: int) -> None:
+    ProgressReporter.clear_all()
     print(
         f"moc-env: no GitHub credential found; continuing unauthenticated "
         f"(remaining request quota: {remaining})",
