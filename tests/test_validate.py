@@ -157,6 +157,15 @@ metadata:
         self.assertFalse(result.valid)
         self.assertTrue(any("found duplicate key" in error for error in result.errors))
 
+    def test_empty_document_is_invalid_instead_of_crashing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "empty.yaml"
+            path.write_text("", encoding="utf-8")
+            result = load_validation_result(path)
+
+        self.assertFalse(result.valid)
+        self.assertEqual(result.errors, ["document: expected a YAML mapping"])
+
     def test_cli_validates_exported_document(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             path = Path(temporary_directory) / "infra.yaml"

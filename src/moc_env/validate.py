@@ -1268,6 +1268,8 @@ def load_validation_result(path: Path) -> ValidationResult:
     document, load_result = load_yaml_document(path)
     if not load_result.valid:
         return load_result
+    if not isinstance(document, dict):
+        return ValidationResult(errors=["document: expected a YAML mapping"])
     if document.get("kind") == ENVIRONMENT_EXPORT_KIND:
         result = validate_environment(document)
     elif document.get("kind") == WORKLOAD_EXPORT_KIND:
