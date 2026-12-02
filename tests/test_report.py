@@ -5,7 +5,7 @@ import re
 import copy
 
 from moc_env.model import CheckResult, Environment, StatusReport
-from moc_env.report import _phase_cell, render_json, render_markdown, render_text
+from moc_env.report import _phase_cell, _text_table, render_json, render_markdown, render_text
 
 
 class ReportRenderingTest(unittest.TestCase):
@@ -148,6 +148,25 @@ class ReportRenderingTest(unittest.TestCase):
         self.assertRegex(ledger, r"services\.APIServer\.ipAddress\s+inside 10\.20\.26\.0/23\s+10\.20\.3\.13")
         self.assertNotRegex(ledger, r"\n\s+value\s+")
         self.assertIn("(advisory)", rendered)
+
+    def test_text_table_wraps_wide_cells_without_breaking_cidrs(self) -> None:
+        long_path = (
+            "values/bu-ist-demo-infra/local-cluster/"
+            "user-workload-monitoring.yaml"
+        )
+        lines = _text_table(
+            ["Field", "Expected", "Observed"],
+            [
+                ["services.APIServer.ipAddress", "inside 10.20.26.0/23", "10.20.3.13"],
+                [long_path, "present", "missing"],
+            ],
+        )
+
+        self.assertTrue(all(line.startswith("  ") for line in lines))
+        self.assertTrue(all(len(line) <= 100 for line in lines))
+        flattened = " ".join("\n".join(lines).split())
+        self.assertIn("inside 10.20.26.0/23", flattened)
+        self.assertIn("user-workload-monitoring.yaml", flattened)
 
     def test_unread_dns_records_do_not_claim_none_declared(self) -> None:
         for state in ("blocked", "unknown"):
@@ -467,16 +486,21 @@ class ReportRenderingTest(unittest.TestCase):
             markdown,
         )
         self.assertRegex(text, r"Chart / item\s+Requirement\s+Finding")
-        self.assertRegex(
-            text,
-            r"nfs-tls\s+All required values supplied\s+Missing: image.repository, image.digest",
+        text_flat = "".join(text.split())
+        self.assertIn(
+            "nfs-tlsAllrequiredvaluessuppliedMissing:image.repository,image.digest",
+            text_flat,
         )
         for rendered in (text, markdown):
             compact = " ".join(rendered.split())
-            self.assertIn("Missing overlays: " + overlay, compact)
+            flat = "".join(rendered.split())
+            self.assertIn(("Missing overlays: " + overlay).replace(" ", ""), flat)
             self.assertIn("No orphan values files", compact)
             self.assertIn("nfs-tls: missing required values image.repository, image.digest", compact)
-            self.assertIn("Missing required kustomize overlays: " + overlay, compact)
+            self.assertIn(
+                "Missingrequiredkustomizeoverlays:" + overlay.replace(" ", ""),
+                flat,
+            )
             self.assertNotIn("expected none", compact)
         self.assertEqual(report, before)
         self.assertEqual(render_json(report), original_json)

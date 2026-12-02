@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import textwrap
 from typing import Any
 
@@ -370,21 +371,10 @@ def _oidc_field_table(check: dict[str, Any]) -> list[str] | None:
     ]
     if not rows:
         return None
-    field_width = max(len(field) for field, _, _ in rows) + 2
-    expected_width = max(len(_scalar_text(expected)) for _, expected, _ in rows) + 2
-    lines = [
+    return [
         "  Keycloak OIDC fields:",
-        "  Field:".ljust(field_width)
-        + "Expected:".ljust(expected_width)
-        + "Observed:",
+        *_text_table(["Field", "Expected", "Observed"], rows),
     ]
-    for field, expected, observed in rows:
-        lines.append(
-            f"  {field:<{field_width - 2}}  "
-            f"{_scalar_text(expected):<{expected_width - 2}}  "
-            f"{_scalar_text(observed)}"
-        )
-    return lines
 
 
 def _mapping_summary(check: dict[str, Any]) -> list[str] | None:
@@ -503,27 +493,12 @@ def _agent_label_inputs_table(check: dict[str, Any]) -> list[str] | None:
     ]
     if not rendered:
         return []
-    widths = [
-        max(len(header), *(len(row[index]) for row in rendered)) + 2
-        for index, header in enumerate(("Host", "bm_management", "mac_addr", "resource_class"))
-    ]
-    lines = [
+    return [
         "  Agent label inputs:",
-        "  "
-        + "Host:".ljust(widths[0])
-        + "bm_management:".ljust(widths[1])
-        + "mac_addr:".ljust(widths[2])
-        + "resource_class:",
+        *_text_table(
+            ["Host", "bm_management", "mac_addr", "resource_class"], rendered
+        ),
     ]
-    lines.extend(
-        "  "
-        + host.ljust(widths[0])
-        + management.ljust(widths[1])
-        + mac_addr.ljust(widths[2])
-        + resource_class
-        for host, management, mac_addr, resource_class in rendered
-    )
-    return lines
 
 
 def _structured_summary(check: dict[str, Any]) -> list[str] | None:
@@ -572,24 +547,7 @@ def _feature_chart_text_table(check: dict[str, Any]) -> list[str]:
         "Cluster values",
         "Unmet required values",
     )
-    widths = [
-        max(len(headers[index]), *(len(row[index]) for row in rendered))
-        for index in range(len(headers))
-    ]
-    lines = ["  Received charts:"]
-    lines.append(
-        "  "
-        + "  ".join(
-            header.ljust(widths[index])
-            for index, header in enumerate(headers)
-        )
-    )
-    lines.extend(
-        "  "
-        + "  ".join(value.ljust(widths[index]) for index, value in enumerate(row))
-        for row in rendered
-    )
-    return lines
+    return ["  Received charts:", *_text_table(list(headers), rendered)]
 
 
 def _followup_gap(check: dict[str, Any]) -> str:
@@ -636,16 +594,98 @@ def _symbol(state: str) -> str:
     return STATE_SYMBOLS.get(state, "UNKNOWN")
 
 
-def _wrap(text: str, indent: int = 0, width: int = 96) -> list[str]:
+def _wrap(
+    text: str,
+    indent: int = 0,
+    width: int = 96,
+    continuation_indent: int | None = None,
+) -> list[str]:
     prefix = " " * indent
+    continuation = " " * (indent if continuation_indent is None else continuation_indent)
     return textwrap.wrap(
         text,
         width=width,
         initial_indent=prefix,
-        subsequent_indent=prefix,
+        subsequent_indent=continuation,
         break_long_words=True,
         break_on_hyphens=False,
     ) or [prefix]
+
+
+def _text_table(
+    headers: list[str],
+    rows: list[Any],
+    *,
+    indent: int = 2,
+    max_width: int = 100,
+) -> list[str]:
+    """Render a text table that wraps cells instead of growing past max_width."""
+
+    rendered = [[plain(cell) for cell in row] for row in rows]
+    column_count = len(headers)
+    natural = [
+        max([len(headers[index]), *(len(row[index]) for row in rendered)])
+        for index in range(column_count)
+    ]
+    separator_width = 2 * (column_count - 1)
+    available = max(column_count * 4, max_width - indent - separator_width)
+    if sum(natural) <= available:
+        widths = natural
+    else:
+        widths = natural[:]
+        minimum = [
+            min(natural[index], max(4, min(len(headers[index]), 12)))
+            for index in range(column_count)
+        ]
+        excess = sum(widths) - available
+        while excess > 0:
+            candidates = [
+                index for index in range(column_count) if widths[index] > minimum[index]
+            ]
+            if not candidates:
+                break
+            widest = max(candidates, key=lambda index: widths[index])
+            widths[widest] -= 1
+            excess -= 1
+
+    def cell_lines(value: str, width: int) -> list[str]:
+        breakable_path = False
+        tokens: list[str] = []
+        for token in value.split(" "):
+            if (
+                "/" in token
+                and "://" not in token
+                and re.search(r"[A-Za-z_]", token) is not None
+            ):
+                tokens.append(token.replace("/", "/ "))
+                breakable_path = True
+            else:
+                tokens.append(token)
+        prepared = " ".join(tokens)
+        wrapped = textwrap.wrap(
+            prepared,
+            width=width,
+            break_long_words=True,
+            break_on_hyphens=False,
+        ) or [""]
+        if breakable_path:
+            return [re.sub(r"/ +(?=\S)", "/", line) for line in wrapped]
+        return wrapped
+
+    def render(group: list[str]) -> list[str]:
+        lines: list[str] = []
+        wrapped = [cell_lines(value, widths[index]) for index, value in enumerate(group)]
+        for line_index in range(max(len(cell) for cell in wrapped)):
+            lines.append(
+                " " * indent
+                + "  ".join(
+                    (cell[line_index] if line_index < len(cell) else "").ljust(widths[index])
+                    for index, cell in enumerate(wrapped)
+                ).rstrip()
+            )
+        return lines
+
+    return [*render(headers), *(line for row in rendered for line in render(row))]
 
 
 def _generated_timestamp(report: dict[str, Any]) -> str:
@@ -1429,16 +1469,11 @@ def _resource_class_documentation_lines(check: dict[str, Any], *, markdown: bool
     headers = ["Host", "Inventory resource_class", "Documented hardware class", "Comparison"]
     if markdown:
         return [f"**{title}**", "", note, "", *_markdown_table(headers, rows)]
-    rendered = [[plain(value) for value in row] for row in [headers, *rows]]
-    widths = [max(len(row[column]) for row in rendered) for column in range(len(headers))]
     return [
         "",
         f"  {title}",
         *_wrap(note, 2),
-        *[
-            "  " + "  ".join(f"{value:<{width}}" for value, width in zip(row, widths)).rstrip()
-            for row in rendered
-        ],
+        *_text_table(headers, rows),
     ]
 
 
@@ -1451,8 +1486,6 @@ def _detail_table_headers(check: dict[str, Any]) -> list[str]:
 def _detail_section(check: dict[str, Any]) -> list[str]:
     rows = _rendered_field_rows(check, node_pool_basis=True)
     headers = _detail_table_headers(check)
-    field_width = max([len(headers[0])] + [len(plain(row[0])) for row in rows])
-    expected_width = max([len(headers[1])] + [len(plain(row[1])) for row in rows])
     source: dict[str, Any] = next(
         (
             item for item in check.get("_sources", [])
@@ -1466,9 +1499,11 @@ def _detail_section(check: dict[str, Any]) -> list[str]:
         *_wrap(
             f"{_check_symbol(check)}: "
             f"{check['check']} — {_rendered_check_reason(check)}",
-            2,
+            0,
             width=104,
+            continuation_indent=2,
         ),
+        "",
         f"  Source: {check['repository']} · {check['path']} @ {check['ref']} ({short_sha})",
     ]
     management = _management_summary(check)
@@ -1486,9 +1521,6 @@ def _detail_section(check: dict[str, Any]) -> list[str]:
             f"  {host.get('name')}: {_management_label(host.get('bm_management'))}"
             for host in _management_hosts(check)
         )
-    lines.append(
-        f"  {headers[0]:<{field_width}}  {headers[1]:<{expected_width}}  {headers[2]}"
-    )
     if check.get("id") == "pull_requests":
         pulls = (check.get("evidence") or {}).get("pull_requests", [])
         by_repository: dict[str, int] = {}
@@ -1503,8 +1535,7 @@ def _detail_section(check: dict[str, Any]) -> list[str]:
         lines.append("  Pull requests by repository:")
         for repository, count in sorted(by_repository.items()):
             lines.append(f"    {repository}: {count}")
-    for name, expected_value, observed_value in rows:
-        lines.append(f"  {plain(name):<{field_width}}  {plain(expected_value):<{expected_width}}  {plain(observed_value)}")
+    lines.extend(_text_table(headers, rows))
     lines.extend(_resource_class_documentation_lines(check, markdown=False))
     lines.extend(_feature_chart_text_table(check))
     url = _detail_url(check)

@@ -195,25 +195,26 @@ class NodePoolResourceClassTest(unittest.TestCase):
         self.assertEqual(check.actual[0]["unclassified_hosts"], unclassified)
         for output in rendered_report(check):
             with self.subTest(output=output[:30]):
-                self.assertIn("UNKNOWN", output)
-                self.assertIn("0 blocking gaps", output)
-                self.assertIn("accelerators", output)
-                self.assertIn(REQUIRED, output)
-                self.assertIn("CCI-MOC/oac-infra", output)
-                self.assertIn("infra/inventory/00hosts.yaml", output)
-                self.assertIn("docs/hardware-and-network-configuration.md", output)
-                self.assertIn("no resource_class", output.lower())
-                self.assertIn("no documented class", output.lower())
-                self.assertIn(f"{unclassified} hosts matched the cluster selector", output)
-                self.assertIn("held in OpenStack", output)
-                self.assertIn("not recorded in the repositories", output)
+                compact = " ".join(output.split())
+                self.assertIn("UNKNOWN", compact)
+                self.assertIn("0 blocking gaps", compact)
+                self.assertIn("accelerators", compact)
+                self.assertIn(REQUIRED, compact)
+                self.assertIn("CCI-MOC/oac-infra", compact)
+                self.assertIn("infra/inventory/00hosts.yaml", compact)
+                self.assertIn("docs/hardware-and-network-configuration.md", compact)
+                self.assertIn("no resource_class", compact.lower())
+                self.assertIn("no documented class", compact.lower())
+                self.assertIn(f"{unclassified} hosts matched the cluster selector", compact)
+                self.assertIn("held in OpenStack", compact)
+                self.assertIn("not recorded in the repositories", compact)
                 lines = output.splitlines()
                 for index, line in enumerate(lines):
                     if "UNKNOWN" not in line or line.startswith("- UNKNOWN:"):
                         continue
                     # Summary, phase and detailed UNKNOWN markers must each
                     # carry the explanation on that line or directly below it.
-                    adjacent = " ".join(lines[index:index + 2])
+                    adjacent = " ".join(lines[index:index + 4])
                     self.assertIn("accelerators", adjacent)
                     self.assertIn(REQUIRED, adjacent)
 
@@ -277,7 +278,8 @@ class NodePoolResourceClassTest(unittest.TestCase):
         check = capacity_check([host(resource_class=REQUIRED), host("aurora-node-2")])
         self.assertEqual(check.state, "declared_in_main")
         for output in rendered_report(check)[1:]:
-            self.assertIn("Note: 1 unclassified hosts (aurora-node-2)", output)
+            compact = " ".join(output.split())
+            self.assertIn("Note: 1 unclassified hosts (aurora-node-2)", compact)
             self.assertNotIn("UNKNOWN", output)
 
     def test_two_confirmed_one_unclassified_for_five_is_blocking(self):
@@ -327,8 +329,9 @@ class NodePoolResourceClassTest(unittest.TestCase):
                 self.assertNotIn("OpenStack", check.reason)
                 self.assertNotIn("OpenStack", check.next_action)
                 for output in rendered_report(check)[1:]:
-                    self.assertIn("aurora-node-1: no resource_class in the inventory", output)
-                    self.assertIn("update-agents.yaml will not label it", output)
+                    compact = " ".join(output.split())
+                    self.assertIn("aurora-node-1: no resource_class in the inventory", compact)
+                    self.assertIn("update-agents.yaml will not label it", compact)
                     self.assertIn("workload.agent_labels_inputs", output)
                     self.assertNotIn("OpenStack", output)
                     self.assertNotIn("UNKNOWN", output)
