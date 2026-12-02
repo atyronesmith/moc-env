@@ -147,6 +147,30 @@ def _configure_validate(parser: argparse.ArgumentParser) -> None:
     _add_report_arguments(parser, output_help="Write the validation report to this file instead of stdout")
 
 
+def _configure_generate_infra(parser: argparse.ArgumentParser) -> None:
+    mark_file_argument(
+        parser.add_argument(
+            "file",
+            nargs="?",
+            help="Path to a desired-state hub-cluster YAML file; accepted for the planned interface",
+        )
+    )
+    parser.add_argument(
+        "--output-worktree",
+        help="Planned directory for generated repository branches and commits",
+    )
+
+
+def _configure_publish(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "target",
+        nargs="?",
+        choices=("slack",),
+        default="slack",
+        help="External service to publish to; slack posts the current status to the Slack canvas",
+    )
+
+
 def _configure_charts(parser: argparse.ArgumentParser) -> None:
     mark_environment_argument(
         parser.add_argument(
@@ -237,11 +261,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "export-infra": ("Export a deterministic draft hub-cluster snapshot from merged main", _configure_export_infra, _export_infra_handler),
         "export-workload": ("Export a deterministic draft WorkloadCluster snapshot from merged main", _configure_export_workload, _export_workload_handler),
         "export-environment": ("Export a deterministic draft Environment bundle from merged main", _configure_export_environment, _export_environment_handler),
+        "generate-infra": ("Generate hub config from a single desired-state file (coming soon)", _configure_generate_infra, _generate_infra_handler),
         "validate": ("Validate a local desired-state YAML document", _configure_validate, _validate_handler),
         "check-infra": ("Compare a desired-state hub-cluster document with merged main", lambda parser: _configure_check(parser, "Path to a desired-state hub-cluster YAML file"), _check_infra_handler),
         "check-workload": ("Compare a desired-state WorkloadCluster document with merged main", lambda parser: _configure_check(parser, "Path to a desired-state WorkloadCluster YAML file"), _check_workload_handler),
         "check-environment": ("Compare a desired-state Environment bundle with merged main", lambda parser: _configure_check(parser, "Path to an Environment bundle YAML file"), _check_environment_handler),
         "plan-infra": ("Plan read-only repository changes from a desired-state hub-cluster document", lambda parser: _configure_check(parser, "Path to a desired-state YAML file", "Write the rendered change plan to this file instead of stdout"), _plan_infra_handler),
+        "publish": ("Publish a report to an external service (coming soon)", _configure_publish, _publish_handler),
     }
     for name, (description, configure, handler) in commands.items():
         command_parser = subparsers.add_parser(name, description=description, help=description)
@@ -415,6 +441,17 @@ def _validate_handler(args: argparse.Namespace, **_context: Any) -> int:
         rendered = render_validation_text(result)
     exit_code = write_output(args, rendered, f"{args.format} validation report")
     return exit_code if exit_code else (0 if result.valid else 2)
+
+
+def _generate_infra_handler(_args: argparse.Namespace, **_context: Any) -> int:
+    print("Coming soon... Generate hub config from a single file.")
+    return 2
+
+
+def _publish_handler(args: argparse.Namespace, **_context: Any) -> int:
+    if args.target == "slack":
+        print("Coming soon... Post the current status to the Slack canvas.")
+    return 2
 
 
 def _render_comparison(comparison: Any, args: argparse.Namespace) -> str:

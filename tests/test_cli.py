@@ -163,11 +163,13 @@ class CliDispatchTest(unittest.TestCase):
             "export-infra",
             "export-workload",
             "export-environment",
+            "generate-infra",
             "validate",
             "check-infra",
             "check-workload",
             "check-environment",
             "plan-infra",
+            "publish",
             "document-values",
             "refresh-doc-catalog",
             "discover-values",
@@ -175,6 +177,19 @@ class CliDispatchTest(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.assertIn(command, rendered)
+
+    def test_planned_commands_report_coming_soon(self) -> None:
+        exit_code, stdout, stderr = self.run_cli(["generate-infra"])
+        self.assertEqual(exit_code, 2)
+        self.assertIn("Coming soon... Generate hub config from a single file.", stdout)
+        self.assertEqual(stderr, "")
+
+        exit_code, stdout, stderr = self.run_cli(["publish", "slack"])
+        self.assertEqual(exit_code, 2)
+        self.assertIn(
+            "Coming soon... Post the current status to the Slack canvas.", stdout
+        )
+        self.assertEqual(stderr, "")
 
     def test_no_arguments_prints_command_help(self) -> None:
         for arguments in ([], ["--help"], ["-h"]):
