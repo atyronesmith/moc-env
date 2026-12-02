@@ -163,6 +163,11 @@ class ReportRenderingTest(unittest.TestCase):
         self.assertTrue(any(line.startswith("  ") for line in ledger))
         self.assertTrue(any(line.startswith("Source: ") for line in ledger))
         self.assertFalse(any(line.startswith("  Source: ") for line in ledger))
+        table_header = next(
+            index for index, line in enumerate(ledger) if line.strip().startswith("Field")
+        )
+        self.assertEqual(ledger[table_header - 1], "")
+        self.assertTrue(any(line == "" for line in ledger[table_header:]))
 
     def test_text_table_wraps_wide_cells_without_breaking_cidrs(self) -> None:
         long_path = (
@@ -179,6 +184,7 @@ class ReportRenderingTest(unittest.TestCase):
 
         self.assertTrue(all(line.startswith("  ") for line in lines))
         self.assertTrue(all(len(line) <= 100 for line in lines))
+        self.assertEqual(set(lines[1].strip()), {"─", " "})
         flattened = " ".join("\n".join(lines).split())
         self.assertIn("inside 10.20.26.0/23", flattened)
         self.assertIn("user-workload-monitoring.yaml", flattened)

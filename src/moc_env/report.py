@@ -685,7 +685,12 @@ def _text_table(
             )
         return lines
 
-    return [*render(headers), *(line for row in rendered for line in render(row))]
+    rule = " " * indent + "  ".join("─" * width for width in widths)
+    return [
+        *render(headers),
+        rule.rstrip(),
+        *(line for row in rendered for line in render(row)),
+    ]
 
 
 def _generated_timestamp(report: dict[str, Any]) -> str:
@@ -1473,6 +1478,7 @@ def _resource_class_documentation_lines(check: dict[str, Any], *, markdown: bool
         "",
         f"  {title}",
         *_wrap(note, 2),
+        "",
         *_text_table(headers, rows),
     ]
 
@@ -1540,9 +1546,20 @@ def _detail_section(check: dict[str, Any]) -> list[str]:
         lines.append("  Pull requests by repository:")
         for repository, count in sorted(by_repository.items()):
             lines.append(f"    {repository}: {count}")
-    lines.extend(_text_table(headers, rows))
-    lines.extend(_resource_class_documentation_lines(check, markdown=False))
-    lines.extend(_feature_chart_text_table(check))
+    def append_block(block: list[str]) -> None:
+        body = list(block)
+        while body and body[0] == "":
+            body.pop(0)
+        if not body:
+            return
+        if lines and lines[-1] != "":
+            lines.append("")
+        lines.extend(body)
+        lines.append("")
+
+    append_block(_text_table(headers, rows))
+    append_block(_resource_class_documentation_lines(check, markdown=False))
+    append_block(_feature_chart_text_table(check))
     url = _detail_url(check)
     if url:
         lines.append(f"  URL: {url}")
