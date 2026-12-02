@@ -202,7 +202,7 @@ class StatusCheckerTest(unittest.TestCase):
             ]
             row = next(
                 line for line in workload_table.splitlines()
-                if line.startswith(f"{phase} ")
+                if line.strip().startswith(f"{phase} ")
             )
             if phase_checks:
                 self.assertNotIn("–", row)

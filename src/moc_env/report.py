@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import re
 import textwrap
 from typing import Any
 
 from .github import github_url
 from .report_fields import field_rows, failing_field_rows, plain
+from .text_table import append_text_table, render_text_table as _text_table
 
 
 STATE_SYMBOLS = {
@@ -612,87 +612,6 @@ def _wrap(
     ) or [prefix]
 
 
-def _text_table(
-    headers: list[str],
-    rows: list[Any],
-    *,
-    indent: int = 2,
-    max_width: int = 100,
-) -> list[str]:
-    """Render a text table that wraps cells instead of growing past max_width."""
-
-    rendered = [[plain(cell) for cell in row] for row in rows]
-    column_count = len(headers)
-    natural = [
-        max([len(headers[index]), *(len(row[index]) for row in rendered)])
-        for index in range(column_count)
-    ]
-    separator_width = 2 * (column_count - 1)
-    available = max(column_count * 4, max_width - indent - separator_width)
-    if sum(natural) <= available:
-        widths = natural
-    else:
-        widths = natural[:]
-        minimum = [
-            min(natural[index], max(4, min(len(headers[index]), 12)))
-            for index in range(column_count)
-        ]
-        excess = sum(widths) - available
-        while excess > 0:
-            candidates = [
-                index for index in range(column_count) if widths[index] > minimum[index]
-            ]
-            if not candidates:
-                break
-            widest = max(candidates, key=lambda index: widths[index])
-            widths[widest] -= 1
-            excess -= 1
-
-    def cell_lines(value: str, width: int) -> list[str]:
-        breakable_path = False
-        tokens: list[str] = []
-        for token in value.split(" "):
-            if (
-                "/" in token
-                and "://" not in token
-                and re.search(r"[A-Za-z_]", token) is not None
-            ):
-                tokens.append(token.replace("/", "/ "))
-                breakable_path = True
-            else:
-                tokens.append(token)
-        prepared = " ".join(tokens)
-        wrapped = textwrap.wrap(
-            prepared,
-            width=width,
-            break_long_words=True,
-            break_on_hyphens=False,
-        ) or [""]
-        if breakable_path:
-            return [re.sub(r"/ +(?=\S)", "/", line) for line in wrapped]
-        return wrapped
-
-    def render(group: list[str]) -> list[str]:
-        lines: list[str] = []
-        wrapped = [cell_lines(value, widths[index]) for index, value in enumerate(group)]
-        for line_index in range(max(len(cell) for cell in wrapped)):
-            lines.append(
-                " " * indent
-                + "  ".join(
-                    (cell[line_index] if line_index < len(cell) else "").ljust(widths[index])
-                    for index, cell in enumerate(wrapped)
-                ).rstrip()
-            )
-        return lines
-
-    rule = " " * indent + "  ".join("─" * width for width in widths)
-    return [
-        *render(headers),
-        rule.rstrip(),
-        *(line for row in rendered for line in render(row)),
-    ]
-
-
 def _generated_timestamp(report: dict[str, Any]) -> str:
     generated = (report.get("metadata") or {}).get("generated_at", "")
     if not generated:
@@ -708,15 +627,18 @@ def _sources_table(report: dict[str, Any]) -> list[str]:
     sources = (report.get("metadata") or {}).get("sources", [])
     if not sources:
         return ["Sources: —"]
-    rows = ["Repository                 Ref      Commit"]
+    rows = []
     for source in sources:
         repository = source.get("repository", "unknown")
         ref = source.get("ref", "main")
         sha = source.get("sha", "")
-        rows.append(f"{repository:<27} {ref:<8} {sha[:7]}")
-        if source.get("from_cache"):
-            rows.append(f"  from cache, fetched {source.get('fetched_at') or 'unknown'}")
-    return rows
+        rows.append([repository, ref, sha[:7]])
+    notes = [
+        f"  from cache, fetched {source.get('fetched_at') or 'unknown'}"
+        for source in sources
+        if source.get("from_cache")
+    ]
+    return ["", *_text_table(["Repository", "Ref", "Commit"], rows), "", *notes, ""]
 
 
 def _markdown_sources_table(report: dict[str, Any]) -> list[str]:
@@ -1648,37 +1570,27 @@ def render_text(
     def phase_table(title: str, phase_rows: list[tuple[int, str]], columns: list[tuple[str, list[dict[str, Any]]]]) -> None:
         if not phase_rows or not columns:
             return
-        lines.extend(["", title])
+        if lines and lines[-1] != "":
+            lines.append("")
+        lines.append(title)
         labels = [f"{phase} {phase_title}" for phase, phase_title in phase_rows]
         phase_width = min(max([len("PHASE")] + [len(label) for label in labels]) + 2, 29)
-        cell_width = max(
-            [len(header) for header, _ in columns]
-            + [
-                len(_phase_cell(
-                    [check for check in scope_checks if check.get("phase") == phase],
-                    scope_checks=scope_checks,
-                    phase=phase,
-                )) + 7
-                for _header, scope_checks in columns
-                for phase, _title in phase_rows
-            ]
-        ) + 2
-        lines.append(f"{'PHASE':<{phase_width}}" + "".join(f"{header:<{cell_width}}" for header, _ in columns))
+        table_rows: list[list[str]] = []
+        phase_checks: list[dict[str, Any]] = []
         for phase, phase_title in phase_rows:
             label = textwrap.shorten(f"{phase} {phase_title}", width=phase_width, placeholder="…")
             cells = []
             for _header, scope_checks in columns:
-                phase_checks = [check for check in scope_checks if check.get("phase") == phase]
-                cell = _phase_cell(phase_checks, scope_checks=scope_checks, phase=phase)
-                if phase_checks:
+                checks_in_phase = [check for check in scope_checks if check.get("phase") == phase]
+                phase_checks.extend(checks_in_phase)
+                cell = _phase_cell(checks_in_phase, scope_checks=scope_checks, phase=phase)
+                if checks_in_phase:
                     word, detail = cell.split(" ", 1)
                     cell = f"{word:<7} {detail}"
                 cells.append(cell)
-            lines.append(f"{label:<{phase_width}}" + "".join(f"{cell:<{cell_width}}" for cell in cells))
-            lines.extend(_unknown_reason_lines([
-                check for _header, scope_checks in columns for check in scope_checks
-                if check.get("phase") == phase
-            ]))
+            table_rows.append([label, *cells])
+        append_text_table(lines, ["PHASE", *(header for header, _ in columns)], table_rows)
+        lines.extend(_unknown_reason_lines(phase_checks))
 
     if scope in {"environment", "hub"}:
         phase_table(
@@ -1706,7 +1618,8 @@ def render_text(
             for workload in environment.get("workload_clusters", [])
         ]
         phase_table("WORKLOAD PHASES", _workload_phase_rows(report), columns)
-    lines.append("")
+    if lines and lines[-1] != "":
+        lines.append("")
 
     lines.append("NEXT")
     gaps = _sorted_actions(
@@ -2719,25 +2632,28 @@ def render_environment_list_text(environments: list[dict[str, Any]]) -> str:
         lines.append("No hub or workload clusters were found in oac-infra.")
         return "\n".join(lines) + "\n"
 
-    lines.extend(
-        [
-            "",
-            f"{'Environment':<20} {'Cluster':<30} {'Type':<10} Status command",
-            "-" * 78,
-        ]
-    )
+    rows = []
     for environment in environments:
-        lines.append(
-            f"{environment['environment']:<20} "
-            f"{environment['cluster']:<30} "
-            f"{environment['type']:<10} "
-            f"{environment['status_command']}"
-            + (f" ({environment['note']})" if environment.get("note") else "")
+        rows.append(
+            [
+                environment["environment"],
+                environment["cluster"],
+                environment["type"],
+                environment["status_command"]
+                + (f" ({environment['note']})" if environment.get("note") else ""),
+            ]
         )
+    append_text_table(
+        lines,
+        ["Environment", "Cluster", "Type", "Status command"],
+        rows,
+        max_width=130,
+    )
 
+    if lines[-1] != "":
+        lines.append("")
     lines.extend(
         [
-            "",
             "Use the listed command for a hub- or workload-scoped status report.",
             "",
             "Sources:",

@@ -5,7 +5,6 @@ from __future__ import annotations
 import fnmatch
 import json
 import re
-import textwrap
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Sequence
 
@@ -15,6 +14,7 @@ from . import chart_overrides, chart_reference, feature_charts
 from .github import GitHubClient, GitHubError
 from .registry import RegistryError
 from .repositories import OAC_APPS_REPOSITORY
+from .text_table import append_text_table, render_text_table
 
 HUB_TEMPLATES_PREFIX = "applicationsets/templates/hub/"
 MANAGED_TEMPLATES_PREFIX = "applicationsets/templates/managed/"
@@ -1388,24 +1388,7 @@ def _markdown_row_values(
 
 
 def _text_table(rows: list[dict[str, Any]]) -> list[str]:
-    rendered = [_row_values(row) for row in rows]
-    widths = [
-        max([len(_COLUMNS[index]), *(len(row[index]) for row in rendered)])
-        for index in range(len(_COLUMNS))
-    ]
-    lines = [
-        "  "
-        + "  ".join(
-            header.ljust(widths[index])
-            for index, header in enumerate(_COLUMNS)
-        )
-    ]
-    lines.extend(
-        "  "
-        + "  ".join(value.ljust(widths[index]) for index, value in enumerate(row))
-        for row in rendered
-    )
-    return [line.rstrip() for line in lines]
+    return render_text_table(_COLUMNS, [_row_values(row) for row in rows], max_width=120)
 
 
 def _render_cluster_text(inventory: ChartInventory) -> str:
@@ -1416,10 +1399,15 @@ def _render_cluster_text(inventory: ChartInventory) -> str:
         lines.append(f"{cluster.name} · {cluster.kind}")
         if cluster.error:
             lines.append(f"  Error: {cluster.error}")
+            lines.append("")
         else:
             lines.append("  Received charts:")
-            lines.extend(_text_table(list(cluster.rows)))
-        lines.append("")
+            append_text_table(
+                lines,
+                _COLUMNS,
+                [_row_values(row) for row in cluster.rows],
+                max_width=120,
+            )
     if inventory.unrecognized:
         lines.append(_unrecognized_line(inventory))
         lines.append("")
@@ -1475,24 +1463,12 @@ def _override_markdown_values(
 
 
 def _override_text_table(rows: Sequence[dict[str, Any]]) -> list[str]:
-    rendered = [_override_values(row) for row in rows]
-    widths = [
-        max([len(_OVERRIDE_COLUMNS[index]), *(len(row[index]) for row in rendered)])
-        for index in range(len(_OVERRIDE_COLUMNS))
-    ]
-    lines = [
-        "    "
-        + "  ".join(
-            header.ljust(widths[index])
-            for index, header in enumerate(_OVERRIDE_COLUMNS)
-        )
-    ]
-    lines.extend(
-        "    "
-        + "  ".join(value.ljust(widths[index]) for index, value in enumerate(row))
-        for row in rendered
+    return render_text_table(
+        _OVERRIDE_COLUMNS,
+        [_override_values(row) for row in rows],
+        indent=4,
+        max_width=120,
     )
-    return [line.rstrip() for line in lines]
 
 
 def _cluster_override_summary(cluster: ChartCluster) -> list[str]:
@@ -1526,7 +1502,13 @@ def _render_overrides_text(inventory: ChartInventory) -> str:
             if not entry["overrides"]:
                 continue
             lines.append(f"  Chart: {entry['chart']}")
-            lines.extend(_override_text_table(entry["overrides"]))
+            append_text_table(
+                lines,
+                _OVERRIDE_COLUMNS,
+                [_override_values(row) for row in entry["overrides"]],
+                indent=4,
+                max_width=120,
+            )
         lines.extend(_cluster_override_summary(cluster))
         lines.append("")
     if inventory.unrecognized:
@@ -1885,65 +1867,12 @@ def _summary_row(table: SummaryTable, row: tuple[Any, ...]) -> list[str]:
 
 def _summary_text_table(table: SummaryTable) -> list[str]:
     headers = [str(column) for column in table.columns]
-    rendered = [
-        _summary_row(table, row) for row in table.rows
-    ]
-    widths = [
-        max([len(headers[index]), *(len(row[index]) for row in rendered)])
-        for index in range(len(headers))
-    ]
-    list_columns = [
-        index
-        for index in range(len(headers))
-        if any(
-            isinstance(row[index], (list, tuple))
-            # Extras cells used to be strings; retain their wrapping behavior.
-            and not (index == 1 and str(row[0]) in table.extras)
-            for row in table.rows
-        )
-    ]
-    wrapped = list_columns[-1] if list_columns else None
-    if wrapped is not None and wrapped == len(headers) - 1:
-        wrap_prefix_width = 2 + sum(widths[index] + 2 for index in range(wrapped))
-        widths[wrapped] = min(widths[wrapped], max(20, 110 - wrap_prefix_width))
-    lines = [
-        "  "
-        + "  ".join(
-            header.ljust(widths[index])
-            for index, header in enumerate(headers)
-        )
-    ]
-
-    def value_cell(value: str, index: int) -> str:
-        if value == "x":
-            return value.center(widths[index])
-        return value.ljust(widths[index])
-
-    for row in rendered:
-        if wrapped is None:
-            lines.append(
-                "  "
-                + "  ".join(
-                    value_cell(value, index)
-                    for index, value in enumerate(row)
-                )
-            )
-            continue
-        prefix = "  " + "  ".join(
-            value_cell(row[index], index) for index in range(wrapped)
-        )
-        if wrapped:
-            prefix += "  "
-        chunks = textwrap.wrap(
-            row[wrapped],
-            width=widths[wrapped],
-            break_long_words=False,
-            break_on_hyphens=False,
-        ) or [""]
-        lines.append(prefix + chunks[0])
-        continuation = " " * (2 + sum(widths[index] + 2 for index in range(wrapped)))
-        lines.extend(continuation + chunk for chunk in chunks[1:])
-    return [line.rstrip() for line in lines]
+    return render_text_table(
+        headers,
+        [_summary_row(table, row) for row in table.rows],
+        center_values=frozenset({"x"}),
+        max_width=120,
+    )
 
 
 def _inventory_notes(inventory: ChartInventory) -> list[str]:
@@ -1988,8 +1917,13 @@ def _render_summary_text(inventory: ChartInventory) -> str:
     lines: list[str] = []
     for table in _summary_tables(inventory):
         lines.append(table.name)
-        lines.extend(_summary_text_table(table))
-        lines.append("")
+        append_text_table(
+            lines,
+            [str(column) for column in table.columns],
+            [_summary_row(table, row) for row in table.rows],
+            center_values=frozenset({"x"}),
+            max_width=120,
+        )
     lines.extend(_inventory_notes(inventory))
     lines.append("")
     errors = [cluster for cluster in inventory.clusters if cluster.error]

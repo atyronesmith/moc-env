@@ -3,24 +3,27 @@ bu-ist-demo · hub + workload · repo config as of 2026-11-16 12:34 UTC
 RESULT: No deployment gaps in repository configuration.
 Pull requests: skipped (--no-prs)
 
-
 HUB PHASES
-PHASE                        HUB bu-ist-demo-infra
-1 Host inventory entry       OK      1/1 checks
-2 Hub image inventory and…   OK      3/3 checks
-3 Discovery image reference  OK      1/1 checks
-4 Keycloak OIDC client       OK      1/1 checks
-5 GitOps values and apps     OK      8/8 checks
+
+  PHASE                        HUB bu-ist-demo-infra
+  ───────────────────────────  ─────────────────────
+  1 Host inventory entry       OK      1/1 checks
+  2 Hub image inventory and…   OK      3/3 checks
+  3 Discovery image reference  OK      1/1 checks
+  4 Keycloak OIDC client       OK      1/1 checks
+  5 GitOps values and apps     OK      8/8 checks
 
 WORKLOAD PHASES
-PHASE                        WORKLOAD bu-ist-demo-workload0
-1 Host inventory entry       OK      1/1 checks
-2 Hub agent discovery ISO    OK      1/1 checks
-3 Agent ISO boot             verify by hand
-4 Agent visibility           verify by hand
-5 Agent labels and approval  OK      1/1 checks
-6 oac-apps values            OK      11/11 checks
-7 Shared-service…            OK      5/5 checks
+
+  PHASE                        WORKLOAD bu-ist-demo-workload0
+  ───────────────────────────  ──────────────────────────────
+  1 Host inventory entry       OK      1/1 checks
+  2 Hub agent discovery ISO    OK      1/1 checks
+  3 Agent ISO boot             verify by hand
+  4 Agent visibility           verify by hand
+  5 Agent labels and approval  OK      1/1 checks
+  6 oac-apps values            OK      11/11 checks
+  7 Shared-service…            OK      5/5 checks
 
 NEXT
 Nothing to do in the repositories this tool reads.
@@ -43,15 +46,19 @@ These are GitHub commit histories on main.
   moc-keycloak main.tf (shared by all clusters) https://github.com/CCI-MOC/moc-keycloak/commits/main/main.tf
 
 Sources
-Repository                 Ref      Commit
-CCI-MOC/MOC-issues          main     1111111
-CCI-MOC/ansible-switches    main     8888888
-CCI-MOC/everpure-moc        main     5555555
-CCI-MOC/moc-aws             main     6666666
-CCI-MOC/moc-dns             main     7777777
-CCI-MOC/moc-keycloak        main     4444444
-CCI-MOC/oac-apps            main     3333333
-CCI-MOC/oac-infra           main     2222222
+
+  Repository                Ref   Commit
+  ────────────────────────  ────  ───────
+  CCI-MOC/MOC-issues        main  1111111
+  CCI-MOC/ansible-switches  main  8888888
+  CCI-MOC/everpure-moc      main  5555555
+  CCI-MOC/moc-aws           main  6666666
+  CCI-MOC/moc-dns           main  7777777
+  CCI-MOC/moc-keycloak      main  4444444
+  CCI-MOC/oac-apps          main  3333333
+  CCI-MOC/oac-infra         main  2222222
+
+
 
 Details:  moc-env status bu-ist-demo --details
 Markdown: moc-env status bu-ist-demo --format markdown --output report.md

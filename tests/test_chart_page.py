@@ -627,12 +627,12 @@ class ChartPageTest(unittest.TestCase):
     def test_other_views_all_formats_are_byte_identical_to_10df959(self) -> None:
         hashes = {
             "summary": (
-                "9877d4758b65d67f8db860c3df78a266dc51cecc1e9076f9cfb2129f40b22d97",
+                "9a175eeddcab6d2e8ba8a04acbf546a38d9ce631fbc25f5f22ed7f64b2e28044",
                 "327b6c11616441d89fcd76403cf415e6d07c387ea7bf821f80f4a0a730c2cce6",
                 "16d3597cd26179cee5c451df5784592a75c0019a86800fc39b4adb70e48da6af",
             ),
             "cluster": (
-                "d57980fe88284b7739e71aa13b0625be07f3547d20c1c8ae5000b789b5f227c7",
+                "eab2e0f948340fbf716cf90262896db974c9d44f4a2f702ccb131544a4d7e90b",
                 # Markdown gained links to values files and chart directories.
                 "b9c0d0bf5f848e9e4004b043c1b29e89605619d6b506e852749661a00a1589ef",
                 "f2c80ec1f3df324b04948a5690d92337ea7c1f20471b58ad1a41ca1c6e79d6c1",
@@ -644,7 +644,7 @@ class ChartPageTest(unittest.TestCase):
                 "bf94da8ea45119d2b704984928c6e0e597abd891c3185c615425db4e22d83d79",
             ),
             "overrides": (
-                "4a82e13b5c5e79479bb67e40b6d346699365ebdb5cb33f41cddd945dab7b7ba4",
+                "faa033ba6fc2f8b1af0c64606e42e1909b29f8f421d6f4311c2bdbedfc5006d7",
                 # Markdown gained links to values files and chart directories.
                 "9b9accebcd19442a0776f602d13b7f637b90dd202886ff63e06ec69768a99404",
                 "9226e866968a5a92a2c799bf12812c025299e4e7af0762f6cf9ff7b54c507e4f",
@@ -836,7 +836,7 @@ class ChartPageTest(unittest.TestCase):
         self.assertIn("quoted", text)
         self.assertEqual(
             hashlib.sha256(text.encode()).hexdigest(),
-            "4a82e13b5c5e79479bb67e40b6d346699365ebdb5cb33f41cddd945dab7b7ba4",
+            "faa033ba6fc2f8b1af0c64606e42e1909b29f8f421d6f4311c2bdbedfc5006d7",
         )
 
         exit_code, json_output, stderr = _run_cli(

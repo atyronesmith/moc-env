@@ -179,7 +179,11 @@ class ChartsSummaryTest(unittest.TestCase):
         markdown = render_chart_inventory(inventory, format="markdown")
         self.assertIn("|  | baseline | extra-set | Charts |", markdown)
         text = render_chart_inventory(inventory, format="text")
-        header = text.split("Workload clusters\n", 1)[1].splitlines()[0]
+        header = next(
+            line
+            for line in text.split("Workload clusters\n", 1)[1].splitlines()
+            if line.strip()
+        )
         self.assertEqual(header.split(), list(columns[1:]))
         self.assertNotIn("gated_application_sets", render_chart_inventory(inventory, format="json", view="cluster"))
         for fmt in ("text", "markdown", "json"):
