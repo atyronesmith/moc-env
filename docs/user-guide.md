@@ -13,6 +13,10 @@ compliant. It reports repository configuration evidence.
 
 ## When to use each command
 
+For the complete per-command reference, including audit status, scope, and exit
+codes, see [commands.md](commands.md). The table below is the short workflow
+view.
+
 | Command | Use it to | Reads GitHub | Writes local files | Mutates MOC |
 |---|---|---:|---:|---:|
 | `moc-env list` | Discover hub and workload clusters | Yes | User cache | No |
@@ -42,8 +46,9 @@ require the `gh` CLI; they are not part of the read-only inspection workflow.
 ### Live snapshot progress
 
 The opt-in `capture-live` and `verify-live` workflow is documented in
-[Live snapshot verification](live-verification.md). Both commands show concise
-progress on terminal stderr; `--progress` forces it on redirected stderr too.
+[Live snapshot verification](design/live-verification.md). Both commands show
+concise progress on terminal stderr; `--progress` forces it on redirected
+stderr too.
 Verification reports elapsed time for reading declarations and checking charts.
 During declaration reads, terminals rewrite one file-count line in place;
 redirected stderr has no per-file updates.

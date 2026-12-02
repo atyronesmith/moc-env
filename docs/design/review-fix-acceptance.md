@@ -1,5 +1,7 @@
 # Review-fix acceptance criteria
 
+**Status:** complete.
+
 This follow-up verifies the original eight fixes against explicit properties,
 not just the original reproductions. Tests and all repository reads are offline.
 

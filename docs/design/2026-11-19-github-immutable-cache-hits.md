@@ -1,5 +1,7 @@
 # Immutable SHA-pinned cache hits (2026-11-19)
 
+**Status:** complete verification record.
+
 Before this change, a warm GitHub response cache still made one conditional
 HTTP request per cached URL. Raw files pinned to a commit SHA and Git trees
 pinned to a commit SHA can never change, so those requests could not return

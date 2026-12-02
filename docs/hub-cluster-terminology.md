@@ -48,7 +48,7 @@ check display names and documentation use **hub cluster** terminology. A later
 schema migration can introduce `HubCluster`, `export-hub`, and `check-hub`
 names while preserving aliases.
 
-The planned environment bundle uses `hubCluster`:
+The Environment bundle uses `hubCluster`:
 
 ```yaml
 apiVersion: moc-env/v1alpha1

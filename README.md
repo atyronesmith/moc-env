@@ -140,8 +140,9 @@ Only capture accesses the cluster. Verification reads the snapshot and declared
 repositories; use `--repository-root <dir>` with local `oac-apps/` and
 `oac-infra/` directories to avoid network access entirely. Text is the default;
 `--format json|markdown` and `--output` follow the existing report conventions.
-See [Live snapshot verification](docs/live-verification.md) for credential
-safety, coverage, verdicts, synthetic fixtures, and the exact capture command forms.
+See [Live snapshot verification](docs/design/live-verification.md) for
+credential safety, coverage, verdicts, synthetic fixtures, and the exact
+capture command forms.
 
 ## Authentication
 
@@ -161,10 +162,12 @@ without one, set a token or retry later. Downloads are not automatically retried
 ## Documentation
 
 - [User guide](docs/user-guide.md) — setup, authentication, workflows, report interpretation, options, and troubleshooting.
+- [Command reference](docs/commands.md) — every CLI command, its scope, outputs, exit codes, and audit status.
 - [Chart inventory and reference](docs/user-guide.md#chart-inventory-and-reference) — summary, cluster, and per-chart reference views.
-- [Roadmap](docs/roadmap.md) — milestone history and future desired-state work.
+- [Roadmap](docs/roadmap.md) — milestone history, current status, and planned work.
 - [Hub-cluster terminology](docs/hub-cluster-terminology.md) — hub, hosted, workload, and compatibility naming.
 - [Slack app setup](docs/slack-app-setup.md) — creating the bot app for status report publishing.
+- [Design notes](docs/design/README.md) — design rationale, verification records, and acceptance criteria.
 - [Contributing](CONTRIBUTING.md) — local checks, pull-request expectations, and commit conventions.
 - [Security policy](SECURITY.md) — private vulnerability reporting and credential-handling guidance.
 

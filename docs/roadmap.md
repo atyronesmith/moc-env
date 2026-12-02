@@ -20,15 +20,21 @@ push, create PRs, approve, merge, comment, or force-push anything.
 | Issue, repository, pull-request, and source-provenance observations | Complete |
 | Hub, workload, and Environment export, validation, and comparison | Complete |
 | Read-only infrastructure change planning | Complete |
-| Chart inventory, per-cluster chart detail, and chart reference | Complete |
+| Live snapshot capture and offline verification | Complete |
+| KubeVirt-hosted workload checks | Complete |
+| Chart inventory, per-cluster detail, reference, overrides, and page | Complete |
 | Chart-values discovery and generated documentation | Complete |
-| Local branch and commit generation | Planned |
+| Local branch and commit generation | Planned (placeholder) |
 | Generated-change validation | Planned |
 | Coordinated PR publication | Planned |
+| Slack status publishing | Planned (placeholder) |
 | Operational hardening | Partial |
 
-Everything through Phase 8 is implemented. Phases 9–11 describe future
-mutating workflows and are not available in the current CLI.
+Everything through Phase 8 is implemented, as are live snapshot capture and
+verification. Phases 9–11 describe future mutating workflows and are not
+available in the current CLI. `generate-infra` and `publish slack` exist only as
+placeholders that print a coming-soon message and exit 2. Slack status
+publishing has app-setup and scope documentation but no publishing code yet.
 
 ## Dependency policy
 
@@ -238,6 +244,46 @@ and component values, application path references, and relevant pull requests.
 Application absence is valid when desired state records it as absent. Text,
 JSON, and Markdown output are available; hard differences return exit code 1.
 
+Workload checks follow the declared platform and inventory rather than assuming
+every workload is bare metal:
+
+- KubeVirt-hosted workloads are checked against their infrastructure cluster,
+  its component values, and its KubeVirt kubeconfig secret; bare-metal-only
+  ingress-pool and Pure realm checks are skipped for them;
+- inventory variables are inherited from ancestor groups, and host details show
+  the inherited management value;
+- GPU support is evaluated from the `massopen.cloud/feature-gpu` cluster label
+  and inventory evidence, with unclassified OpenStack hosts reported as
+  unknown rather than unsupported;
+- workload networks are resolved by documented VLAN ID and ESI network, so
+  ingress checks use the workload's own subnet instead of a substring match on
+  its name;
+- `hcpExternalDomain` defaults to `hcpInternalDomain` when it is not set.
+
+## Live snapshot verification
+
+**Status:** complete
+
+Repository-only commands remain the default. Two opt-in commands compare merged
+declarations with a captured cluster:
+
+```sh
+uv run --locked moc-env capture-live bu-ist-demo --workload workload0 \
+  --out /private/tmp/bu-ist-demo-snapshot
+uv run --locked moc-env verify-live bu-ist-demo --workload workload0 \
+  --snapshot /private/tmp/bu-ist-demo-snapshot
+```
+
+`capture-live` is the only cluster boundary: it runs `oc get ... -o json`, never
+reads or writes kubeconfig or tokens, requests only the kinds deployed charts
+reference, and verifies the API host against the declared cluster domains before
+writing a snapshot. `verify-live` never invokes `oc` or contacts a cluster; it
+compares the offline snapshot with declarations read from GitHub, a
+`--repository-root`, or the response cache. Snapshots must stay outside this
+repository. Progress, `--verbose`, and stage timings are available without
+changing report bytes. The full design is captured in
+[live-verification.md](design/live-verification.md).
+
 ## Chart inventory and reference
 
 **Status:** complete
@@ -247,25 +293,39 @@ The `charts` command reports how `oac-apps` composes each cluster:
 ```sh
 uv run moc-env charts
 uv run moc-env charts --view cluster bu-ist-demo
+uv run moc-env charts --view overrides bu-ist-demo
 uv run moc-env charts --view reference --output reports/chart-reference.md
+uv run moc-env charts --view page --local oac-apps=../oac-apps --output page.md
 ```
 
 The summary view covers workload and hub matrices, feature and group chart
-lists, undeployed charts, and library charts. The cluster view shows one
-section per cluster with its ApplicationSet, placement, feature label, values
-files, and unmet required values. The reference view documents hub and workload
-chart groups, optional feature labels, and one values table per deployed chart,
-including conditional requirements, section defaults, and commented-out key
-examples. It supports repeatable `--chart` filtering, deterministic command
-reproduction in the header, and a grouped stderr warning for required keys
-without descriptions. Text and JSON remain available alongside Markdown.
+lists, undeployed charts, library charts, and KubeVirt infrastructure clusters
+as a table of the guests they host. The cluster view shows one section per
+cluster with its ApplicationSet, placement, feature label, values files, and
+unmet required values. The reference view documents hub and workload chart
+groups, optional feature labels, and one values table per deployed chart,
+including conditional requirements, section defaults, commented-out key
+examples, and links to each chart's values files. The overrides view compares
+each chart's deployment value files with its chart defaults and reports changed
+and added keys. The page view assembles the summary, per-cluster values, and
+reference into one Markdown document for ops-docs. Managed charts are resolved
+per ApplicationSet generator, and gated workload generators are documented as
+their own set.
+
+Every view supports repeatable `--chart` filtering, deterministic command
+reproduction in the header, and repeatable `--local REPO=PATH` options. A local
+checkout reads files with no network access or credential lookup, records its
+`HEAD` commit and uncommitted changes in the footer, and is mutually exclusive
+with `--ref` for the same repository; `--local` is not available on other
+commands. Text and JSON remain available alongside Markdown, except the page
+view, which is Markdown only.
 
 ## Chart-values documentation
 
 **Status:** complete
 
 The implemented design is captured in
-[chart-values-documentation-plan.md](chart-values-documentation-plan.md). It
+[chart-values-documentation-plan.md](design/chart-values-documentation-plan.md). It
 separates human-authored variable explanations from refreshable repository
 discovery and assembles the final guide from both layers.
 
@@ -388,6 +448,10 @@ Stacking is optional; the default is one branch per repository.
 
 **Status:** not implemented
 
+The CLI exposes `generate-infra` as a placeholder. It prints
+`Coming soon... Generate hub config from a single file.` and exits 2 without
+reading or writing anything.
+
 Planned command to generate local branches without pushing:
 
 ```sh
@@ -444,20 +508,51 @@ It pushes local branches and creates draft PRs. It must never approve, merge,
 close, reopen, or force-push a PR. Each PR links the MOC issue, desired-state
 source, changed files, validation results, and related PRs in dependency order.
 
+## Slack status publishing
+
+**Status:** planned
+
+A future outbound-only integration would publish status digests without changing
+the existing read-only commands. The planned path is:
+
+`moc-env publish slack` is already a placeholder command. It prints
+`Coming soon... Post the current status to the Slack canvas.` and exits 2
+without contacting Slack.
+
+1. `moc-env status <environment> --format json --output <file>` produces the
+   machine-readable report that already exists.
+2. A digest renderer turns that report into Block Kit: phase summary, gap count,
+   top next actions, and a link to the full report.
+3. A publisher posts the digest, optionally uploads the Markdown report, and
+   optionally creates or updates a channel canvas.
+4. A scheduled GitHub Actions workflow runs both steps with GitHub and Slack
+   tokens supplied as secrets.
+
+Publishing remains a separate, explicit step; ordinary status, export,
+validate, and plan commands stay offline and read-only. App creation, scopes,
+installation, verification, token storage, visibility, and fallbacks are
+documented in [slack-app-setup.md](slack-app-setup.md). No publishing code
+exists yet.
+
 ## Phase 12 — operational hardening
 
 **Status:** partial
 
 Implemented:
 
-- repository response caching, immutable-SHA cache hits, `--offline`, and
-  `--refresh`;
+- repository response caching, commit-tarball reads by default, immutable-SHA
+  cache hits, `--offline`, and `--refresh`;
 - rate-limit preflight, retry, and backoff;
 - deterministic report, export, comparison, plan, chart reference, and
   chart-values output, including report snapshots through `--output`;
 - GitHub Actions CI that runs `uv sync --locked` and `make check` on Ubuntu;
 - user documentation for credentials, schemas, status, export, validation,
-  comparison, planning, chart inventory/reference, and chart-values discovery.
+  comparison, planning, live snapshot verification, chart
+  inventory/reference/overrides/page, chart-values discovery, and Slack app
+  setup, plus a command-by-command reference in
+  [commands.md](commands.md);
+- design rationale, verification records, and acceptance criteria under
+  [design/](design/README.md).
 
 Remaining:
 

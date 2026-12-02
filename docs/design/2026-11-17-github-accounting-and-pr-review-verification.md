@@ -1,5 +1,7 @@
 # GitHub accounting and PR review verification (2026-11-17)
 
+**Status:** complete verification record.
+
 This note records an authenticated, isolated-cache verification of the
 `moc-env` GitHub request accounting and PR replay annotations. Counts are
 snapshot-dependent and are not a permanent request budget.

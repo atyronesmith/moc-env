@@ -1,5 +1,7 @@
 # Live snapshot verification
 
+**Status:** implemented by `capture-live` and `verify-live`.
+
 Existing commands remain repository-only. The opt-in `capture-live` command is
 the only cluster boundary; `verify-live` never invokes oc or contacts a cluster.
 Environment/workload arguments select declarations, not a different oc context.
