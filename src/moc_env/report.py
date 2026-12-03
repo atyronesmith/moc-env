@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from .github import github_url
+from .phases import AGENT_LABEL_INPUT_CHECKS
 from .report_fields import field_rows, failing_field_rows, plain
 from .text_table import (
     append_text_table as _append_text_table_impl,
@@ -67,6 +68,7 @@ def _append_text_table(
 
 STATE_SYMBOLS = {
     "declared_in_main": "OK",
+    "not_applicable": "N/A",
     "missing": "MISSING",
     "partial": "PARTIAL",
     "value_mismatch": "MISMATCH",
@@ -529,7 +531,7 @@ def _pull_request_count_summary(check: dict[str, Any]) -> list[str] | None:
 def _agent_label_inputs_table(check: dict[str, Any]) -> list[str] | None:
     evidence = check.get("evidence") or {}
     rows = evidence.get("agent_label_hosts")
-    if check.get("id") != "workload.agent_labels_inputs" or not isinstance(rows, list):
+    if check.get("id") not in AGENT_LABEL_INPUT_CHECKS or not isinstance(rows, list):
         return None
 
     def display(value: Any) -> str:
@@ -991,7 +993,7 @@ def _action_evidence(check: dict[str, Any], report: dict[str, Any]) -> str:
         if evidence.get("orphan_values_files"):
             findings.append(f"Orphan values files: {plain(evidence['orphan_values_files'])}.")
         return " ".join(findings)
-    if check.get("id") == "workload.agent_labels_inputs":
+    if check.get("id") in AGENT_LABEL_INPUT_CHECKS:
         evidence = check.get("evidence") or {}
         required = [
             f"{host}.{name} is not found; this input is required."
@@ -1032,7 +1034,7 @@ def _action_evidence(check: dict[str, Any], report: dict[str, Any]) -> str:
 def _action_description(check: dict[str, Any], report: dict[str, Any]) -> str:
     action = _substitute_action(check.get("next_action") or f"Resolve {check['check']}.", check, report)
     missing_inputs = (check.get("evidence") or {}).get("missing_variables") or {}
-    if check.get("id") == "workload.agent_labels_inputs" and missing_inputs:
+    if check.get("id") in AGENT_LABEL_INPUT_CHECKS and missing_inputs:
         action = (
             "Provide the missing inputs in infra/inventory/00hosts.yaml for "
             f"{', '.join(sorted(missing_inputs))}. "
@@ -1144,9 +1146,16 @@ def _phase_cell(
         return "verify by hand"
     pass_states = {"declared_in_main", "requested", "pr_merged"}
     passing = sum(check["state"] in pass_states for check in checks)
+    not_applicable = sum(check["state"] == "not_applicable" for check in checks)
     unknown = sum(check["state"] == "unknown" for check in checks)
     blocked = sum(check["state"] == "blocked" for check in checks)
-    failures = [check for check in checks if check["state"] not in pass_states | {"unknown"}]
+    failures = [
+        check
+        for check in checks
+        if check["state"] not in pass_states | {"unknown", "not_applicable"}
+    ]
+    if not_applicable and not_applicable == len(checks):
+        return "not applicable"
     if not failures and (not unknown or passing):
         symbol = "OK"
     elif not failures:
@@ -1158,12 +1167,14 @@ def _phase_cell(
     detail = f"{passing}/{len(checks)} checks"
     if unknown:
         detail += f", {unknown} unknown"
+    if not_applicable:
+        detail += f", {not_applicable} not applicable"
     if blocked:
         detail += f", {blocked} blocked"
     return f"{symbol} {detail}"
 
 
-def _guide(report: dict[str, Any], scope: str, phase: int) -> str:
+def _guide(report: dict[str, Any], scope: str, phase: int) -> dict[str, Any] | None:
     phases = report.get("phases", {})
     definitions = phases.get(scope, []) if isinstance(phases, dict) and scope != "environment" else (
         phases.get("hub", []) + phases.get("workload", [])
@@ -1172,8 +1183,15 @@ def _guide(report: dict[str, Any], scope: str, phase: int) -> str:
     )
     match = next((item for item in definitions if item["phase"] == phase), None)
     if not match:
-        return ""
-    guide = match["guide"]
+        return None
+    return match["guide"]
+
+
+def _guide_anchor(guide: dict[str, Any]) -> str:
+    return guide.get("anchor") or guide["heading"].lower().replace(" ", "-")
+
+
+def _guide_label(guide: dict[str, Any]) -> str:
     return f"{guide['document']} → {guide['heading']}"
 
 
@@ -1295,7 +1313,7 @@ def _agent_input_descriptions(check: dict[str, Any]) -> tuple[str, str, str]:
     verifies = check.get("verifies") or ""
     not_verified = check.get("not_verified") or ""
     heading = "Required agent inputs (non-OpenStack hosts)"
-    if check.get("id") != "workload.agent_labels_inputs":
+    if check.get("id") not in AGENT_LABEL_INPUT_CHECKS:
         return verifies, not_verified, heading
     modes = {host.get("bm_management") for host in _management_hosts(check)}
     if modes == {"bmc"}:
@@ -1339,7 +1357,7 @@ def _agent_input_descriptions(check: dict[str, Any]) -> tuple[str, str, str]:
 
 def _rendered_check_reason(check: dict[str, Any]) -> str:
     reason = check["reason"]
-    if check.get("id") == "workload.agent_labels_inputs" and {
+    if check.get("id") in AGENT_LABEL_INPUT_CHECKS and {
         host.get("bm_management") for host in _management_hosts(check)
     } == {"bmc"}:
         return reason.replace("non-openstack", "BMC-managed")
@@ -1407,7 +1425,7 @@ def _rendered_field_rows(
             )
             rows.append([label, requirement, finding])
         return rows
-    if check.get("id") == "workload.agent_labels_inputs":
+    if check.get("id") in AGENT_LABEL_INPUT_CHECKS:
         return [
             [
                 f"{host.get('host')}.{key}",
@@ -1421,7 +1439,7 @@ def _rendered_field_rows(
 
 
 def _resource_class_documentation_rows(check: dict[str, Any]) -> list[list[Any]]:
-    if check.get("id") != "workload.agent_labels_inputs":
+    if check.get("id") not in AGENT_LABEL_INPUT_CHECKS:
         return []
     rows = []
     for host in (check.get("evidence") or {}).get("agent_label_hosts") or []:
@@ -1501,7 +1519,7 @@ def _detail_section(check: dict[str, Any]) -> list[str]:
         lines.extend(_wrap(f"Verifies: {verifies}", 0, continuation_indent=2))
     if not_verified:
         lines.extend(_wrap(f"Not verified: {not_verified}", 0, continuation_indent=2))
-    if check.get("id") == "workload.agent_labels_inputs":
+    if check.get("id") in AGENT_LABEL_INPUT_CHECKS:
         lines.extend(["", f"  {input_heading}"])
     if check.get("id", "").endswith(".inventory"):
         lines.extend(
@@ -1703,7 +1721,7 @@ def _render_text_body(
             lines.extend(_suggestion_lines(check, markdown=False, details=details))
             guide = _guide(report, check["scope"], check.get("phase", 0))
             if guide:
-                lines.extend(_wrap(f"guide: {guide}", 7))
+                lines.extend(_wrap(f"guide: {_guide_label(guide)}", 7))
 
     lines.extend(_deferred_text_lines(report))
     lines.extend(["", "NOT CHECKED — verify by hand:"])
@@ -2033,7 +2051,7 @@ def _check_markdown_details(
         ]
         for field, expected, observed in field_rows
     ]
-    if check.get("id") == "workload.agent_labels_inputs":
+    if check.get("id") in AGENT_LABEL_INPUT_CHECKS:
         lines.extend([f"**{input_heading}**", ""])
     lines.extend(_markdown_table(_detail_table_headers(check), rows))
     lines.extend(_resource_class_documentation_lines(check, markdown=True))
@@ -2296,12 +2314,14 @@ def _markdown_next_actions(report: dict[str, Any]) -> list[str]:
         lines.extend(_suggestion_lines(check, markdown=True))
         guide = _guide(report, check["scope"], check.get("phase", 0))
         if guide:
-            document, heading = guide.split(" → ", 1)
+            document = guide["document"]
+            heading = guide["heading"]
             guide_url = (
                 f"https://github.com/CCI-MOC/oac-apps/blob/main/{document}"
             )
             lines.append(
-                f"   Guide: [{document} → {heading}]({guide_url}#{heading.lower().replace(' ', '-')})"
+                f"   Guide: [{document} → {heading}]"
+                f"({guide_url}#{_guide_anchor(guide)})"
             )
     lines.append("")
     return lines
@@ -2320,7 +2340,8 @@ def _markdown_manual_checks(report: dict[str, Any]) -> list[str]:
         )
         lines.append(
             f"- **{entry['title']}** (phase {entry['phase']}) — {entry['why']} "
-            f"Documented at [{where['document']} → {where['heading']}]({guide_url}#{where['heading'].lower().replace(' ', '-')})."
+            f"Documented at [{where['document']} → {where['heading']}]"
+            f"({guide_url}#{_guide_anchor(where)})."
         )
     lines.append("")
     return lines

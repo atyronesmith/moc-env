@@ -88,10 +88,13 @@ spec:
             ref: main
             repository: CCI-MOC/oac-infra
           value:
-          - boot_image_url: http://10.2.0.82/boot/discovery.iso
+          - ansible_group: controller
+            boot_image_url: http://10.2.0.82/boot/discovery.iso
             cluster: example-env-infra
+            mac_addr: 00:11:22:33:44:55
             name: control-0
             node_name: MOC-R4PAC10U31-S1A
+            resource_class: example-env-control
         name:
           confidence: inferred
           provenance:
@@ -114,7 +117,8 @@ spec:
             ref: main
             repository: CCI-MOC/oac-infra
           value:
-          - bm_management: ipmi
+          - ansible_group: compute
+            bm_management: ipmi
             boot_image_url: http://10.2.0.82/boot/discovery.iso
             cluster: example-env-workload0
             mac_addr: 00:11:22:33:44:55

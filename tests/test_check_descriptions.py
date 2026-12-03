@@ -85,6 +85,8 @@ class EmptyInventoryFakeClient(FullyConfiguredFakeGitHubClient):
                 """              hosts:
                 control-0:
                   node_name: MOC-R4PAC10U31-S1A
+                  mac_addr: 00:11:22:33:44:55
+                  resource_class: bu-ist-demo-control
 """,
                 """              hosts: {}
 """,
@@ -124,7 +126,7 @@ class CheckDescriptionCoverageTest(unittest.TestCase):
     def test_every_emitted_check_id_has_a_description(self) -> None:
         ids = emitted_check_ids()
 
-        self.assertEqual(len(ids), 36, sorted(ids))
+        self.assertEqual(len(ids), 37, sorted(ids))
         self.assertEqual(set(CHECK_DESCRIPTIONS), ids)
 
     def test_descriptions_are_multi_sentence_and_render_cleanly(self) -> None:

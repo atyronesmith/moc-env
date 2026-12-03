@@ -1,6 +1,6 @@
 # bu-ist-demo — environment configuration status
 
-**8 blocking gaps, 0 advisories, and 16 of 30 checks pass; 6 checks blocked by action 7**
+**8 blocking gaps, 0 advisories, and 17 of 31 checks pass; 6 checks blocked by action 7**
 
 Generated 2026-11-16 12:34 UTC · MOC issue: [#666](https://github.com/CCI-MOC/MOC-issues/issues/666) (open)
 
@@ -12,7 +12,7 @@ Generated 2026-11-16 12:34 UTC · MOC issue: [#666](https://github.com/CCI-MOC/M
 |---|---:|
 | 1 Host inventory entry | OK 1/1 checks |
 | 2 Hub image inventory and vars | OK 3/3 checks |
-| 3 Discovery image reference | FAIL 0/1 checks |
+| 3 Discovery image reference | FAIL 1/2 checks |
 | 4 Keycloak OIDC client | OK 1/1 checks |
 | 5 GitOps values and apps | FAIL 4/8 checks |
 
@@ -43,9 +43,9 @@ Generated 2026-11-16 12:34 UTC · MOC issue: [#666](https://github.com/CCI-MOC/M
 6. **oac-infra** — [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml): bu-ist-demo-workload0: Generate and publish the parent hub's agent discovery ISO, then replace the generic boot_image_url for every host in the workload cluster group. boot_image_url is http://10.2.0.82/boot/discovery.iso; expected filename contains bu-ist-demo-workload0 or bu-ist-demo-infra. (after 1)
    Guide: [docs/workload-cluster-deployment.md → Infrastructure Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#infrastructure-configuration)
 7. **oac-apps** — [`hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml`](https://github.com/CCI-MOC/oac-apps/tree/main): bu-ist-demo-workload0: Create the missing hosted-cluster values file from the closest existing environment; set the cluster name, parent hub, networking, and node pools before adding components. hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml is missing; expected present. (after 2)
-   Guide: [docs/workload-cluster-deployment.md → Cluster Deployment and Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#cluster-deployment-and-configuration)
+   Guide: [docs/workload-cluster-deployment.md → Cluster Deployment and Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#phase-1-stand-up-the-cluster)
 8. **oac-apps** — [`values/bu-ist-demo-infra/bu-ist-demo-workload0`](https://github.com/CCI-MOC/oac-apps/tree/main): bu-ist-demo-workload0: Create the workload component-values directory, starting with hcp-config.yaml and only the shared components this workload needs. values/bu-ist-demo-infra/bu-ist-demo-workload0 is 0 file(s); expected at least 1 file. (after 7)
-   Guide: [docs/workload-cluster-deployment.md → Cluster Deployment and Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#cluster-deployment-and-configuration)
+   Guide: [docs/workload-cluster-deployment.md → Cluster Deployment and Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#phase-1-stand-up-the-cluster)
 
 ## Not checked — verify by hand
 
@@ -131,12 +131,45 @@ Not verified: Only A records in that one zonefile are compared; CNAMEs, TTLs, de
 
 </details>
 
+<details>
+<summary>OK: bu-ist-demo-infra update-agents inputs — Every non-openstack host has the mac_addr and resource_class inputs required by infra/update-agents.yaml.</summary>
+
+Source: CCI-MOC/oac-infra · [`infra/update-agents.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/update-agents.yaml) @ main (2222222)
+
+Host management: Not recorded.
+
+Verifies: Applies input requirements per host using the observed bm_management value. Hosts with bm_management=openstack obtain MAC addresses and resource classes from OpenStack; all other hosts require mac_addr and resource_class inventory inputs. Hardware-documentation differences are advisory only.
+Not verified: Address and resource-class formats, management-system connectivity, and actual agent labels or approval are not verified. The playbook is checked only for existence.
+
+**Agent input requirements by host**
+
+| Field | Expected | Observed |
+|---|---|---|
+| `control-0.mac_addr` | `present` | `00:11:22:33:44:55` |
+| `control-0.resource_class` | `present` | `bu-ist-demo-control` |
+
+**Resource-class documentation comparison (advisory only)**
+
+Documented hardware classes are reference information, not defaults or required values. Agent resource-class labels must match the NodePool selectors.
+
+| Host | Inventory resource_class | Documented hardware class | Comparison |
+|---|---|---|---|
+| `control-0` | `bu-ist-demo-control` | `bu-ist-demo-control` | `Matches documentation` |
+
+**Agent label inputs**
+
+| Host | bm_management | mac_addr | resource_class | Management |
+|---|---|---|---|---|
+| `control-0` | — | `00:11:22:33:44:55` | `bu-ist-demo-control` | `Not recorded` |
+
+</details>
+
 <details open>
 <summary>FAIL: bu-ist-demo-infra boot image — A boot image URL is present, but it points to the generic discovery.iso rather than a cluster-specific image.</summary>
 
 Source: CCI-MOC/oac-infra · [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml) @ main (2222222)
 
-Verifies: Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `bu-ist-demo-infra` host group. The check passes when exactly one URL is declared and its filename contains `bu-ist-demo-infra` or the oac-shortened `bu-ist-demo-infra`; the generic `discovery.iso` name, several different URLs, or an unrecognized filename do not pass.
+Verifies: Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `bu-ist-demo-infra` host group. The check passes when exactly one URL is declared and its filename contains `bu-ist-demo-infra` or the oac-shortened `bu-ist-demo-infra`; the generic `discovery.iso` name, several different URLs, or an unrecognized filename do not pass. A group listed in `boot_image_exempt_groups` in the registry is reported as not applicable, because it is known to boot by hand.
 Not verified: The URL is never fetched, so the ISO's existence, checksum and contents are not verified; only the filename is examined.
 
 Status rule: The boot-image filename must contain the full cluster name `bu-ist-demo-infra`; generic `discovery.iso` does not satisfy this rule.
@@ -341,7 +374,7 @@ Not verified: Host names, node_name values, MAC addresses, boot images and group
 
 Source: CCI-MOC/oac-infra · [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml) @ main (2222222)
 
-Verifies: Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `bu-ist-demo-workload0` host group. The check passes when exactly one URL is declared and its filename contains `bu-ist-demo-workload0`, its oac-shortened name, the parent hub `bu-ist-demo-infra`, or the hub's oac-shortened name; `discovery.iso` and unrecognized names do not pass.
+Verifies: Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `bu-ist-demo-workload0` host group. The check passes when exactly one URL is declared and its filename contains `bu-ist-demo-workload0`, its oac-shortened name, the parent hub `bu-ist-demo-infra`, or the hub's oac-shortened name; `discovery.iso` and unrecognized names do not pass. A group listed in `boot_image_exempt_groups` in the registry is reported as not applicable, because it is known to boot by hand.
 Not verified: The URL is never fetched, so the image's existence, checksum and contents are not verified; only the filename is examined.
 
 Status rule: The workload boot-image filename may contain the workload name `bu-ist-demo-workload0`, its oac-shortened name, the parent hub name `bu-ist-demo-infra`, or the hub's oac-shortened name. Unrecognized names are advisory because naming is not consistent across environments; generic `discovery.iso` remains a gap.

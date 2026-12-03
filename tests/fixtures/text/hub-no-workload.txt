@@ -1,6 +1,6 @@
 dizzy · hub · repo config as of 2026-11-16 12:34 UTC
 
-RESULT: 10 blocking gaps · 0 advisories · 3 of 14 checks pass
+RESULT: 10 blocking gaps · 0 advisories · 4 of 15 checks pass
 1 check blocked by action 1
 Pull requests: skipped (--no-prs)
 
@@ -10,7 +10,7 @@ HUB PHASES
   ───────────────────────────────────────────────  ─────────────────────────────────────────────────
   1 Host inventory entry                           OK      1/1 checks
   2 Hub image inventory and…                       FAIL    1/3 checks, 1 blocked
-  3 Discovery image reference                      FAIL    0/1 checks
+  3 Discovery image reference                      FAIL    1/2 checks
   4 Keycloak OIDC client                           FAIL    0/1 checks
   5 GitOps values and apps                         FAIL    0/7 checks
 

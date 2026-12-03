@@ -1288,6 +1288,12 @@ registry. The
 overall status is driven only by `blocking` gaps; `advisory` gaps are counted
 separately and do not make an environment partially configured.
 
+The registry also lists `boot_image_exempt_groups`: Ansible host groups that
+intentionally have no `boot_image_url`, for example nodes whose ISO is
+mounted by hand through the BMC console. A cluster whose hosts all sit in a
+listed group reports its boot-image check as not applicable instead of
+missing; any unlisted group in the same cluster still fails as before.
+
 Report metadata records when the report was generated, the tool version, the
 sanitized command, the repository refs and SHAs read, whether GitHub requests
 were authenticated, and the remaining GitHub rate limit when GitHub supplies

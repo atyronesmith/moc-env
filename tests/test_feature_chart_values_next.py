@@ -126,7 +126,7 @@ class FeatureChartValuesNextTest(unittest.TestCase):
         self.assertEqual(check["state"], "declared_in_main")
         self.assertEqual(check["severity"], "info")
         self.assert_result(
-            text, "3 blocking gaps (workload 0) · 3 advisories · 27 of 33 checks pass"
+            text, "3 blocking gaps (workload 0) · 3 advisories · 28 of 34 checks pass"
         )
         section = self.next_section(text)
         self.assertNotIn("Set the missing required chart values", section)
@@ -143,7 +143,7 @@ class FeatureChartValuesNextTest(unittest.TestCase):
         self.assertEqual(check["state"], "missing")
         self.assertEqual(check["severity"], "blocking")
         self.assert_result(
-            text, "4 blocking gaps (workload 1) · 3 advisories · 26 of 33 checks pass"
+            text, "4 blocking gaps (workload 1) · 3 advisories · 27 of 34 checks pass"
         )
         section = self.next_section(text)
         self.assertIn(
@@ -163,7 +163,7 @@ class FeatureChartValuesNextTest(unittest.TestCase):
         self.assertEqual(check["state"], "value_mismatch")
         self.assertEqual(check["severity"], "advisory")
         self.assert_result(
-            text, "3 blocking gaps (workload 0) · 4 advisories · 26 of 33 checks pass"
+            text, "3 blocking gaps (workload 0) · 4 advisories · 27 of 34 checks pass"
         )
         section = self.next_section(text)
         self.assertIn(
@@ -181,7 +181,7 @@ class FeatureChartValuesNextTest(unittest.TestCase):
         self.assertEqual(check["state"], "missing")
         self.assertEqual(check["severity"], "blocking")
         self.assert_result(
-            text, "4 blocking gaps (workload 1) · 3 advisories · 26 of 33 checks pass"
+            text, "4 blocking gaps (workload 1) · 3 advisories · 27 of 34 checks pass"
         )
         self.assertIn(
             "bu-ist-demo-workload0: Set the missing required chart values in "
@@ -199,7 +199,7 @@ class FeatureChartValuesNextTest(unittest.TestCase):
         self.assertEqual(check["state"], "missing")
         self.assertEqual(check["severity"], "blocking")
         self.assert_result(
-            text, "4 blocking gaps (workload 1) · 3 advisories · 26 of 33 checks pass"
+            text, "4 blocking gaps (workload 1) · 3 advisories · 27 of 34 checks pass"
         )
         self.assertIn(
             "bu-ist-demo-workload0: Set the missing required chart values in "

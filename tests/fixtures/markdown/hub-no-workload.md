@@ -1,6 +1,6 @@
 # dizzy — environment configuration status
 
-**10 blocking gaps, 0 advisories, and 3 of 14 checks pass; 1 check blocked by action 1**
+**10 blocking gaps, 0 advisories, and 4 of 15 checks pass; 1 check blocked by action 1**
 
 Generated 2026-11-16 12:34 UTC · MOC issue: not set — pass `--issue N`
 
@@ -12,7 +12,7 @@ Generated 2026-11-16 12:34 UTC · MOC issue: not set — pass `--issue N`
 |---|---:|
 | 1 Host inventory entry | OK 1/1 checks |
 | 2 Hub image inventory and vars | FAIL 1/3 checks, 1 blocked |
-| 3 Discovery image reference | FAIL 0/1 checks |
+| 3 Discovery image reference | FAIL 1/2 checks |
 | 4 Keycloak OIDC client | FAIL 0/1 checks |
 | 5 GitOps values and apps | FAIL 0/7 checks |
 
@@ -123,12 +123,37 @@ Not verified: Only A records in that one zonefile are compared; CNAMEs, TTLs, de
 
 </details>
 
+<details>
+<summary>OK: dizzy-infra update-agents inputs — Every non-openstack host has the mac_addr and resource_class inputs required by infra/update-agents.yaml.</summary>
+
+Source: CCI-MOC/oac-infra · [`infra/update-agents.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/update-agents.yaml) @ main (2222222)
+
+Host management: Not recorded.
+
+Verifies: Applies input requirements per host using the observed bm_management value. Hosts with bm_management=openstack obtain MAC addresses and resource classes from OpenStack; all other hosts require mac_addr and resource_class inventory inputs. Hardware-documentation differences are advisory only.
+Not verified: Address and resource-class formats, management-system connectivity, and actual agent labels or approval are not verified. The playbook is checked only for existence.
+
+**Agent input requirements by host**
+
+| Field | Expected | Observed |
+|---|---|---|
+| `control-0.mac_addr` | `present` | `00:11:22:33:44:58` |
+| `control-0.resource_class` | `present` | `fc430` |
+
+**Agent label inputs**
+
+| Host | bm_management | mac_addr | resource_class | Management |
+|---|---|---|---|---|
+| `control-0` | — | `00:11:22:33:44:58` | `fc430` | `Not recorded` |
+
+</details>
+
 <details open>
 <summary>FAIL: dizzy-infra boot image — No boot image URL is inherited by the cluster host group.</summary>
 
 Source: CCI-MOC/oac-infra · [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/tree/main) @ main (2222222)
 
-Verifies: Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `dizzy-infra` host group. The check passes when exactly one URL is declared and its filename contains `dizzy-infra` or the oac-shortened `dizzy-infra`; the generic `discovery.iso` name, several different URLs, or an unrecognized filename do not pass.
+Verifies: Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `dizzy-infra` host group. The check passes when exactly one URL is declared and its filename contains `dizzy-infra` or the oac-shortened `dizzy-infra`; the generic `discovery.iso` name, several different URLs, or an unrecognized filename do not pass. A group listed in `boot_image_exempt_groups` in the registry is reported as not applicable, because it is known to boot by hand.
 Not verified: The URL is never fetched, so the ISO's existence, checksum and contents are not verified; only the filename is examined.
 
 Status rule: The boot-image filename must contain the full cluster name `dizzy-infra`; generic `discovery.iso` does not satisfy this rule.

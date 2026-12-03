@@ -64,7 +64,9 @@ class SourceValue:
 
 
 def flatten_host(
-    group: dict[str, Any], inherited: dict[str, Any] | None = None
+    group: dict[str, Any],
+    inherited: dict[str, Any] | None = None,
+    group_name: str | None = None,
 ) -> list[dict[str, Any]]:
     """Flatten an Ansible inventory group into effective host records."""
 
@@ -75,11 +77,13 @@ def flatten_host(
     for name, details in group.get("hosts", {}).items():
         if not isinstance(details, dict):
             continue
-        hosts.append({"name": name, **values, **details})
+        hosts.append(
+            {"name": name, "ansible_group": group_name, **values, **details}
+        )
 
-    for child in group.get("children", {}).values():
+    for child_name, child in group.get("children", {}).items():
         if isinstance(child, dict):
-            hosts.extend(flatten_host(child, values))
+            hosts.extend(flatten_host(child, values, child_name))
     return hosts
 
 
@@ -96,35 +100,37 @@ def find_cluster_hosts(node: Any, cluster: str) -> list[dict[str, Any]] | None:
     found = _find_cluster_group_with_vars(node, cluster, {})
     if found is None:
         return None
-    group, inherited = found
-    return flatten_host(group, inherited)
+    group, inherited, name = found
+    return flatten_host(group, inherited, name)
 
 
 def _find_cluster_group_with_vars(
-    node: Any, cluster: str, inherited: dict[str, Any]
-) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    node: Any,
+    cluster: str,
+    inherited: dict[str, Any],
+    name: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], str | None] | None:
     """Find the first matching group and the variables inherited on its path."""
 
     if not isinstance(node, dict):
         return None
     variables = node.get("vars")
     if isinstance(variables, dict) and variables.get("cluster") == cluster:
-        return node, inherited
+        return node, inherited, name
     values = dict(inherited)
     if isinstance(variables, dict):
         values.update(variables)
     children = node.get("children", {})
-    child_nodes = children.values() if isinstance(children, dict) else []
-    child_nodes = [
-        *child_nodes,
-        *(
-            value
-            for key, value in node.items()
-            if key not in {"children", "hosts", "vars"} and isinstance(value, dict)
-        ),
-    ]
-    for child in child_nodes:
-        found = _find_cluster_group_with_vars(child, cluster, values)
+    child_nodes: list[tuple[str | None, Any]] = []
+    if isinstance(children, dict):
+        child_nodes.extend(children.items())
+    child_nodes.extend(
+        (key, value)
+        for key, value in node.items()
+        if key not in {"children", "hosts", "vars"} and isinstance(value, dict)
+    )
+    for child_name, child in child_nodes:
+        found = _find_cluster_group_with_vars(child, cluster, values, child_name)
         if found is not None:
             return found
     return None
@@ -222,6 +228,7 @@ class ClusterInventoryObservation:
         return [
             {
                 "name": host.get("name"),
+                "ansible_group": host.get("ansible_group"),
                 "node_name": host.get("node_name"),
                 "bm_management": host.get("bm_management"),
                 "bmc_addr": host.get("bmc_addr"),

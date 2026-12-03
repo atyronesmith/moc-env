@@ -11,6 +11,7 @@
       "evidence": {
         "hosts": [
           {
+            "ansible_group": "controller",
             "bm_management": null,
             "bmc_addr": null,
             "boot_image_url": "http://10.2.0.82/boot/discovery.iso",
@@ -242,6 +243,76 @@
     },
     {
       "actual": [
+        {
+          "bm_management": null,
+          "documented_resource_class": "bu-ist-demo-control",
+          "host": "control-0",
+          "mac_addr": "00:11:22:33:44:55",
+          "node_name": "MOC-R4PAC10U31-S1A",
+          "resource_class": "bu-ist-demo-control"
+        }
+      ],
+      "blocked_by": [
+        "hub.boot_image"
+      ],
+      "check": "bu-ist-demo-infra update-agents inputs",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "agent_label_hosts": [
+          {
+            "bm_management": null,
+            "documented_resource_class": "bu-ist-demo-control",
+            "host": "control-0",
+            "mac_addr": "00:11:22:33:44:55",
+            "node_name": "MOC-R4PAC10U31-S1A",
+            "resource_class": "bu-ist-demo-control"
+          }
+        ],
+        "missing_variables": {},
+        "openstack_hosts_skipped": 0,
+        "resource_class_documentation_path": "docs/hardware-and-network-configuration.md",
+        "resource_class_mismatches": []
+      },
+      "expected": [
+        "mac_addr",
+        "resource_class"
+      ],
+      "gaps": [],
+      "id": "hub.agent_labels_inputs",
+      "next_action": null,
+      "not_verified": "MAC address and resource-class formats are not validated, the update-agents playbook is only checked for existence, and hosts using bm_management openstack are skipped.",
+      "observed": [
+        {
+          "name": "0",
+          "value": {
+            "bm_management": null,
+            "documented_resource_class": "bu-ist-demo-control",
+            "host": "control-0",
+            "mac_addr": "00:11:22:33:44:55",
+            "node_name": "MOC-R4PAC10U31-S1A",
+            "resource_class": "bu-ist-demo-control"
+          }
+        }
+      ],
+      "path": "infra/update-agents.yaml",
+      "phase": 3,
+      "phase_title": "Discovery image reference",
+      "present": {
+        "checked_host_count": 1,
+        "complete_host_count": 1
+      },
+      "reason": "Every non-openstack host has the mac_addr and resource_class inputs required by infra/update-agents.yaml.",
+      "ref": "main",
+      "repository": "CCI-MOC/oac-infra",
+      "scope": "hub",
+      "severity": "info",
+      "stage": "Hardware and inventory",
+      "state": "declared_in_main",
+      "url": "https://github.com/CCI-MOC/oac-infra/blob/main/infra/update-agents.yaml",
+      "verifies": "Reads infra/inventory/00hosts.yaml and infra/update-agents.yaml in CCI-MOC/oac-infra. Every `bu-ist-demo-infra` host whose bm_management is not `openstack` must declare both mac_addr and resource_class, and the check passes when none of those hosts is missing either field. resource_class is also compared with the node table in docs/hardware-and-network-configuration.md, and a mismatch only adds an advisory note."
+    },
+    {
+      "actual": [
         "http://10.2.0.82/boot/discovery.iso"
       ],
       "blocked_by": [
@@ -251,6 +322,7 @@
       "check": "bu-ist-demo-infra boot image",
       "cluster": "bu-ist-demo-infra",
       "evidence": {
+        "boot_image_exempt_groups": [],
         "check_rule": "The boot-image filename must contain the full cluster name `bu-ist-demo-infra`; generic `discovery.iso` does not satisfy this rule.",
         "generic_discovery_iso": true
       },
@@ -288,7 +360,7 @@
       "stage": "Hardware and inventory",
       "state": "partial",
       "url": "https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml",
-      "verifies": "Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `bu-ist-demo-infra` host group. The check passes when exactly one URL is declared and its filename contains `bu-ist-demo-infra` or the oac-shortened `bu-ist-demo-infra`; the generic `discovery.iso` name, several different URLs, or an unrecognized filename do not pass."
+      "verifies": "Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `bu-ist-demo-infra` host group. The check passes when exactly one URL is declared and its filename contains `bu-ist-demo-infra` or the oac-shortened `bu-ist-demo-infra`; the generic `discovery.iso` name, several different URLs, or an unrecognized filename do not pass. A group listed in `boot_image_exempt_groups` in the registry is reported as not applicable, because it is known to boot by hand."
     },
     {
       "actual": {
@@ -959,6 +1031,7 @@
       "evidence": {
         "hosts": [
           {
+            "ansible_group": "compute",
             "bm_management": "ipmi",
             "bmc_addr": null,
             "boot_image_url": "http://10.2.0.82/boot/discovery.iso",
@@ -1010,6 +1083,7 @@
       "check": "bu-ist-demo-workload0 boot image",
       "cluster": "bu-ist-demo-workload0",
       "evidence": {
+        "boot_image_exempt_groups": [],
         "check_rule": "The workload boot-image filename may contain the workload name `bu-ist-demo-workload0`, its oac-shortened name, the parent hub name `bu-ist-demo-infra`, or the hub's oac-shortened name. Unrecognized names are advisory because naming is not consistent across environments; generic `discovery.iso` remains a gap.",
         "generic_discovery_iso": true
       },
@@ -1047,7 +1121,7 @@
       "stage": "Hardware and inventory",
       "state": "partial",
       "url": "https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml",
-      "verifies": "Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `bu-ist-demo-workload0` host group. The check passes when exactly one URL is declared and its filename contains `bu-ist-demo-workload0`, its oac-shortened name, the parent hub `bu-ist-demo-infra`, or the hub's oac-shortened name; `discovery.iso` and unrecognized names do not pass."
+      "verifies": "Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `bu-ist-demo-workload0` host group. The check passes when exactly one URL is declared and its filename contains `bu-ist-demo-workload0`, its oac-shortened name, the parent hub `bu-ist-demo-infra`, or the hub's oac-shortened name; `discovery.iso` and unrecognized names do not pass. A group listed in `boot_image_exempt_groups` in the registry is reported as not applicable, because it is known to boot by hand."
     },
     {
       "actual": [
@@ -1749,6 +1823,7 @@
       "phase": 1,
       "title": "Configure cluster and storage networks and firewalls for bu-ist-demo-infra",
       "where": {
+        "anchor": null,
         "document": "docs/infra-cluster-deployment.md",
         "heading": "Infrastructure Configuration"
       },
@@ -1758,6 +1833,7 @@
       "phase": 2,
       "title": "Store the bu-ist-demo-infra SSH key and kubeadmin credentials in AWS Secrets Manager",
       "where": {
+        "anchor": null,
         "document": "docs/infra-cluster-deployment.md",
         "heading": "Cluster Deployment"
       },
@@ -1767,6 +1843,7 @@
       "phase": 2,
       "title": "Place the pull secret and SSH key under hub-images/credentials/bu-ist-demo-infra",
       "where": {
+        "anchor": null,
         "document": "docs/infra-cluster-deployment.md",
         "heading": "Cluster Deployment"
       },
@@ -1776,6 +1853,7 @@
       "phase": 3,
       "title": "Run create_agent_install_media and copy the bu-ist-demo-infra ISO to the bastion host",
       "where": {
+        "anchor": null,
         "document": "docs/infra-cluster-deployment.md",
         "heading": "Cluster Deployment"
       },
@@ -1785,6 +1863,7 @@
       "phase": 5,
       "title": "Bootstrap Argo CD for bu-ist-demo-infra",
       "where": {
+        "anchor": null,
         "document": "docs/infra-cluster-deployment.md",
         "heading": "Cluster Configuration"
       },
@@ -1794,6 +1873,7 @@
       "phase": 4,
       "title": "Agents visible in hardware-inventory",
       "where": {
+        "anchor": null,
         "document": "docs/workload-cluster-deployment.md",
         "heading": "Infrastructure Configuration"
       },
@@ -1803,6 +1883,7 @@
       "phase": 5,
       "title": "Agents labelled and approved",
       "where": {
+        "anchor": null,
         "document": "docs/workload-cluster-deployment.md",
         "heading": "Infrastructure Configuration"
       },
@@ -1814,6 +1895,7 @@
     "hub": [
       {
         "guide": {
+          "anchor": null,
           "document": "docs/infra-cluster-deployment.md",
           "heading": "Infrastructure Configuration"
         },
@@ -1822,6 +1904,7 @@
       },
       {
         "guide": {
+          "anchor": null,
           "document": "docs/infra-cluster-deployment.md",
           "heading": "Cluster Deployment"
         },
@@ -1830,6 +1913,7 @@
       },
       {
         "guide": {
+          "anchor": null,
           "document": "docs/infra-cluster-deployment.md",
           "heading": "Cluster Deployment"
         },
@@ -1838,6 +1922,7 @@
       },
       {
         "guide": {
+          "anchor": null,
           "document": "docs/infra-cluster-deployment.md",
           "heading": "Cluster Configuration"
         },
@@ -1846,6 +1931,7 @@
       },
       {
         "guide": {
+          "anchor": null,
           "document": "docs/infra-cluster-deployment.md",
           "heading": "Cluster Configuration"
         },
@@ -1856,6 +1942,7 @@
     "workload": [
       {
         "guide": {
+          "anchor": null,
           "document": "docs/workload-cluster-deployment.md",
           "heading": "Infrastructure Configuration"
         },
@@ -1864,6 +1951,7 @@
       },
       {
         "guide": {
+          "anchor": null,
           "document": "docs/workload-cluster-deployment.md",
           "heading": "Infrastructure Configuration"
         },
@@ -1872,6 +1960,7 @@
       },
       {
         "guide": {
+          "anchor": null,
           "document": "docs/workload-cluster-deployment.md",
           "heading": "Infrastructure Configuration"
         },
@@ -1880,6 +1969,7 @@
       },
       {
         "guide": {
+          "anchor": null,
           "document": "docs/workload-cluster-deployment.md",
           "heading": "Infrastructure Configuration"
         },
@@ -1888,6 +1978,7 @@
       },
       {
         "guide": {
+          "anchor": null,
           "document": "docs/workload-cluster-deployment.md",
           "heading": "Infrastructure Configuration"
         },
@@ -1896,6 +1987,7 @@
       },
       {
         "guide": {
+          "anchor": "phase-1-stand-up-the-cluster",
           "document": "docs/workload-cluster-deployment.md",
           "heading": "Cluster Deployment and Configuration"
         },
@@ -1904,6 +1996,7 @@
       },
       {
         "guide": {
+          "anchor": "phase-3-shared-services",
           "document": "docs/workload-cluster-deployment.md",
           "heading": "Cluster Deployment and Configuration"
         },
@@ -1919,20 +2012,20 @@
   "scope": "environment",
   "summary": {
     "advisory_count": 6,
-    "check_count": 30,
+    "check_count": 31,
     "deferred_count": 0,
     "deferred_resolved_count": 0,
     "severity_counts": {
       "advisory": 6,
       "blocking": 8,
-      "info": 16
+      "info": 17
     },
     "stages": [
       {
-        "check_count": 5,
+        "check_count": 6,
         "stage": "Hardware and inventory",
         "state_counts": {
-          "declared_in_main": 3,
+          "declared_in_main": 4,
           "partial": 2
         }
       },
@@ -1975,7 +2068,7 @@
     ],
     "state_counts": {
       "blocked": 6,
-      "declared_in_main": 15,
+      "declared_in_main": 16,
       "missing": 6,
       "partial": 2,
       "requested": 1

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .phases import AGENT_LABEL_INPUT_CHECKS
+
 
 def plain(value: Any) -> str:
     """Render nested repository evidence without Python or JSON reprs."""
@@ -239,7 +241,7 @@ def field_rows(check: dict[str, Any]) -> list[list[Any]]:
             [path, "present", "present" if path in present_paths else "missing"]
             for path in paths
         ]
-    if check_id == "workload.agent_labels_inputs":
+    if check_id in AGENT_LABEL_INPUT_CHECKS:
         return [
             [
                 f"{host.get('host')}.{key}",
@@ -310,7 +312,7 @@ def failing_field_rows(check: dict[str, Any]) -> list[list[Any]]:
         return [row for row, item in zip(rows, check.get("actual") or [])
                 if item.get("state") != "unknown"
                 and (item.get("matching_hosts") or 0) < (item.get("replicas") or 0)]
-    if check.get("id") == "workload.agent_labels_inputs":
+    if check.get("id") in AGENT_LABEL_INPUT_CHECKS:
         failed = {f"{host}.{name}" for host, names in evidence.get("missing_variables", {}).items() for name in names}
         return [row for row in rows if row[0] in failed]
     if isinstance(missing, dict) and isinstance(missing.get("fields"), (dict, list)):

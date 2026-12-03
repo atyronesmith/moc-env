@@ -2,7 +2,7 @@ SAMPLE — generated from a synthetic fixture, not a live environment.
 
 # example-env — environment configuration status
 
-**8 blocking gaps, 0 advisories, and 15 of 29 checks pass; 6 checks blocked by action 7**
+**8 blocking gaps, 0 advisories, and 16 of 30 checks pass; 6 checks blocked by action 7**
 
 Generated 2026-11-16 12:34 UTC · MOC issue: not set — pass `--issue N`
 
@@ -14,7 +14,7 @@ Generated 2026-11-16 12:34 UTC · MOC issue: not set — pass `--issue N`
 |---|---:|
 | 1 Host inventory entry | OK 1/1 checks |
 | 2 Hub image inventory and vars | OK 3/3 checks |
-| 3 Discovery image reference | FAIL 0/1 checks |
+| 3 Discovery image reference | FAIL 1/2 checks |
 | 4 Keycloak OIDC client | OK 1/1 checks |
 | 5 GitOps values and apps | FAIL 4/8 checks |
 
@@ -38,16 +38,16 @@ Generated 2026-11-16 12:34 UTC · MOC issue: not set — pass `--issue N`
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
 3. **oac-apps** — [`values/example-env-infra/local-cluster`](https://github.com/CCI-MOC/oac-apps/tree/main): Copy the required local-cluster component files from an existing hub environment and adjust cluster-specific names and addresses. values/example-env-infra/local-cluster/acm.yaml is missing; expected present. values/example-env-infra/local-cluster/acm-placements.yaml is missing; expected present. values/example-env-infra/local-cluster/cert-manager.yaml is missing; expected present. values/example-env-infra/local-cluster/cluster-certificates.yaml is missing; expected present. values/example-env-infra/local-cluster/cluster-version.yaml is missing; expected present. values/example-env-infra/local-cluster/external-dns-operator.yaml is missing; expected present. values/example-env-infra/local-cluster/external-secrets.yaml is missing; expected present. values/example-env-infra/local-cluster/hcp-config.yaml is missing; expected present. values/example-env-infra/local-cluster/keycloak-oauth.yaml is missing; expected present. values/example-env-infra/local-cluster/metallb.yaml is missing; expected present. values/example-env-infra/local-cluster/openshift-gitops.yaml is missing; expected present. values/example-env-infra/local-cluster/portworx.yaml is missing; expected present. values/example-env-infra/local-cluster/user-workload-monitoring.yaml is missing; expected present. (after 2)
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
-4. **oac-apps** — [`values/example-env-infra`](https://github.com/CCI-MOC/oac-apps/tree/main): Create or complete values/example-env-infra/hcp-config.yaml in CCI-MOC/oac-apps for hub-wide HCP and secret-selector values. values/example-env-infra/hcp-config.yaml is missing; expected present. (after 2)
+4. **oac-apps** — [`values/example-env-infra`](https://github.com/CCI-MOC/oac-apps/tree/main): Create or complete values/example-env-infra/hcp-config.yaml or values/example-env-infra/local-cluster/hcp-config.yaml in CCI-MOC/oac-apps for HCP and secret-selector values. values/example-env-infra/hcp-config.yaml is missing; expected present. (after 2)
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
 5. **oac-apps** — [`apps/example-env-infra`](https://github.com/CCI-MOC/oac-apps/tree/main): Add Argo CD application manifests for the hub after its hosted-cluster, hub-wide component, and local-cluster values are present, and reference the correct clusters. apps/example-env-infra/keycloak-oauth.yaml is missing; expected present. (after 2, 4, 3)
    Guide: [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration)
 6. **oac-infra** — [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml): example-env-workload0: Generate and publish the parent hub's agent discovery ISO, then replace the generic boot_image_url for every host in the workload cluster group. boot_image_url is http://10.2.0.82/boot/discovery.iso; expected filename contains example-env-workload0 or example-env-infra. (after 1)
    Guide: [docs/workload-cluster-deployment.md → Infrastructure Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#infrastructure-configuration)
 7. **oac-apps** — [`hosted-clusters/example-env-infra/example-env-workload0/values.yaml`](https://github.com/CCI-MOC/oac-apps/tree/main): example-env-workload0: Create the missing hosted-cluster values file from the closest existing environment; set the cluster name, parent hub, networking, and node pools before adding components. hosted-clusters/example-env-infra/example-env-workload0/values.yaml is missing; expected present. (after 2)
-   Guide: [docs/workload-cluster-deployment.md → Cluster Deployment and Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#cluster-deployment-and-configuration)
+   Guide: [docs/workload-cluster-deployment.md → Cluster Deployment and Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#phase-1-stand-up-the-cluster)
 8. **oac-apps** — [`values/example-env-infra/example-env-workload0`](https://github.com/CCI-MOC/oac-apps/tree/main): example-env-workload0: Create the workload component-values directory, starting with hcp-config.yaml and only the shared components this workload needs. values/example-env-infra/example-env-workload0 is 0 file(s); expected at least 1 file. (after 7)
-   Guide: [docs/workload-cluster-deployment.md → Cluster Deployment and Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#cluster-deployment-and-configuration)
+   Guide: [docs/workload-cluster-deployment.md → Cluster Deployment and Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#phase-1-stand-up-the-cluster)
 
 ## Not checked — verify by hand
 
@@ -133,12 +133,45 @@ Not verified: Only A records in that one zonefile are compared; CNAMEs, TTLs, de
 
 </details>
 
+<details>
+<summary>OK: example-env-infra update-agents inputs — Every non-openstack host has the mac_addr and resource_class inputs required by infra/update-agents.yaml.</summary>
+
+Source: CCI-MOC/oac-infra · [`infra/update-agents.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/update-agents.yaml) @ main (2222222)
+
+Host management: Not recorded.
+
+Verifies: Applies input requirements per host using the observed bm_management value. Hosts with bm_management=openstack obtain MAC addresses and resource classes from OpenStack; all other hosts require mac_addr and resource_class inventory inputs. Hardware-documentation differences are advisory only.
+Not verified: Address and resource-class formats, management-system connectivity, and actual agent labels or approval are not verified. The playbook is checked only for existence.
+
+**Agent input requirements by host**
+
+| Field | Expected | Observed |
+|---|---|---|
+| `control-0.mac_addr` | `present` | `00:11:22:33:44:55` |
+| `control-0.resource_class` | `present` | `example-env-control` |
+
+**Resource-class documentation comparison (advisory only)**
+
+Documented hardware classes are reference information, not defaults or required values. Agent resource-class labels must match the NodePool selectors.
+
+| Host | Inventory resource_class | Documented hardware class | Comparison |
+|---|---|---|---|
+| `control-0` | `example-env-control` | `example-env-control` | `Matches documentation` |
+
+**Agent label inputs**
+
+| Host | bm_management | mac_addr | resource_class | Management |
+|---|---|---|---|---|
+| `control-0` | — | `00:11:22:33:44:55` | `example-env-control` | `Not recorded` |
+
+</details>
+
 <details open>
 <summary>FAIL: example-env-infra boot image — A boot image URL is present, but it points to the generic discovery.iso rather than a cluster-specific image.</summary>
 
 Source: CCI-MOC/oac-infra · [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml) @ main (2222222)
 
-Verifies: Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `example-env-infra` host group. The check passes when exactly one URL is declared and its filename contains `example-env-infra` or the oac-shortened `example-env-infra`; the generic `discovery.iso` name, several different URLs, or an unrecognized filename do not pass.
+Verifies: Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `example-env-infra` host group. The check passes when exactly one URL is declared and its filename contains `example-env-infra` or the oac-shortened `example-env-infra`; the generic `discovery.iso` name, several different URLs, or an unrecognized filename do not pass. A group listed in `boot_image_exempt_groups` in the registry is reported as not applicable, because it is known to boot by hand.
 Not verified: The URL is never fetched, so the ISO's existence, checksum and contents are not verified; only the filename is examined.
 
 Status rule: The boot-image filename must contain the full cluster name `example-env-infra`; generic `discovery.iso` does not satisfy this rule.
@@ -184,7 +217,7 @@ Not verified: Only path existence is tested; the file contents are not read, so 
 
 Source: CCI-MOC/oac-apps · [`values/example-env-infra`](https://github.com/CCI-MOC/oac-apps/tree/main) @ main (3333333)
 
-Verifies: Lists the CCI-MOC/oac-apps tree and requires values/example-env-infra/hcp-config.yaml for hub-wide HCP and secret-selector values. The check passes when that path exists in `main`; the file is never opened.
+Verifies: Lists the CCI-MOC/oac-apps tree and requires HCP configuration at either values/example-env-infra/hcp-config.yaml or values/example-env-infra/local-cluster/hcp-config.yaml. The check passes when at least one of those paths exists in `main`; the file is never opened.
 Not verified: Only path existence is tested; the file contents are not read, so the HCP and secret-selector keys are never checked.
 
 | Field | Expected | Observed |
@@ -343,7 +376,7 @@ Not verified: Host names, node_name values, MAC addresses, boot images and group
 
 Source: CCI-MOC/oac-infra · [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml) @ main (2222222)
 
-Verifies: Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `example-env-workload0` host group. The check passes when exactly one URL is declared and its filename contains `example-env-workload0`, its oac-shortened name, the parent hub `example-env-infra`, or the hub's oac-shortened name; `discovery.iso` and unrecognized names do not pass.
+Verifies: Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and collects every boot_image_url inherited by the `example-env-workload0` host group. The check passes when exactly one URL is declared and its filename contains `example-env-workload0`, its oac-shortened name, the parent hub `example-env-infra`, or the hub's oac-shortened name; `discovery.iso` and unrecognized names do not pass. A group listed in `boot_image_exempt_groups` in the registry is reported as not applicable, because it is known to boot by hand.
 Not verified: The URL is never fetched, so the image's existence, checksum and contents are not verified; only the filename is examined.
 
 Status rule: The workload boot-image filename may contain the workload name `example-env-workload0`, its oac-shortened name, the parent hub name `example-env-infra`, or the hub's oac-shortened name. Unrecognized names are advisory because naming is not consistent across environments; generic `discovery.iso` remains a gap.
@@ -434,12 +467,12 @@ Not verified: The address is not checked against other clusters here (see worklo
 
 Source: CCI-MOC/oac-apps · [`hosted-clusters/example-env-infra/example-env-workload0/values.yaml`](https://github.com/CCI-MOC/oac-apps/blob/main/hosted-clusters/example-env-infra/example-env-workload0/values.yaml) @ main (3333333)
 
-Verifies: Reads ingress.poolAddress from hosted-clusters/example-env-infra/example-env-workload0/values.yaml and requires a parseable IP address or CIDR. The check passes when the address is outside the hub machine network `10.20.26.0/23` and inside the subnet4 of the ansible-switches VLAN that matches example-env-workload0 (no VLAN matched in this run).
+Verifies: Reads ingress.poolAddress from hosted-clusters/example-env-infra/example-env-workload0/values.yaml and requires a parseable IP address or CIDR. The check passes when the address is outside the hub machine network `10.20.26.0/23` and inside the workload network for example-env-workload0, resolved first by VLAN name, then by documented VLAN ID in oac-infra docs/hardware-and-network-configuration.md, then by the exact locals.networks key's own cidr in oac-infra infra/networks.tf (no matching workload network was found in this run).
 Not verified: Address availability, MetalLB runtime allocation and the switch configuration itself are not verified.
 
 | Field | Expected | Observed |
 |---|---|---|
-| `ingress.poolAddress` | `outside None; no matching workload VLAN` | `—` |
+| `ingress.poolAddress` | `outside None; no matching workload network found` | `—` |
 
 </details>
 
@@ -472,7 +505,7 @@ Not verified: Host readiness, scheduling and non-string selector operators are n
 
 Source: CCI-MOC/oac-apps · [`hosted-clusters/example-env-infra/example-env-workload0/values.yaml`](https://github.com/CCI-MOC/oac-apps/blob/main/hosted-clusters/example-env-infra/example-env-workload0/values.yaml) @ main (3333333)
 
-Verifies: Reads clusterLabels.massopen.cloud/feature-gpu from the workload values file. When it is true the check passes only if at least one inventory host has gpu: true or a resource_class, flavor or documented class containing gpu, a100 or h100.
+Verifies: Reads clusterLabels.massopen.cloud/feature-gpu from the workload values file. When it is true the check passes only if at least one inventory host has gpu: true or a resource_class, flavor or documented class containing gpu, a100 or h100. If none is identified and an OpenStack-managed host has neither an inventory resource_class nor a documented class, GPU support is unknown: its class is held in OpenStack and is not recorded in the repositories.
 Not verified: GPU model, count and allocatable resources are not inspected, and feature-gpu false is accepted without checking that the gate is absent.
 
 | Field | Expected | Observed |
@@ -559,6 +592,7 @@ These are GitHub commit histories on main.
 | oac-infra | `infra/inventory/00hosts.yaml` (shared by all clusters) | [History](https://github.com/CCI-MOC/oac-infra/commits/main/infra/inventory/00hosts.yaml) |
 | oac-infra | `hub-images/inventory.yml` (shared by all clusters) | [History](https://github.com/CCI-MOC/oac-infra/commits/main/hub-images/inventory.yml) |
 | moc-keycloak | `main.tf` (shared by all clusters) | [History](https://github.com/CCI-MOC/moc-keycloak/commits/main/main.tf) |
+| moc-keycloak | `client_quay.tf` (shared by all clusters) | [History](https://github.com/CCI-MOC/moc-keycloak/commits/main/client_quay.tf) |
 
 ## Sources
 

@@ -83,17 +83,17 @@ class ReviewRegressionTest(unittest.TestCase):
         self.assertEqual(client.refs, {"CCI-MOC/oac-apps": "pull/246/head"})
         self.assertFalse(any(ref in {"pull/31/head", "pull/66/head"} for _, ref in client.source_snapshots))
         self.assertTrue(_phase_cell([c for c in checks.values() if c["scope"] == "workload" and c.get("phase") == 6]).startswith("FAIL"))
-        self.assertTrue(_phase_cell([c for c in checks.values() if c["scope"] == "hub" and c.get("phase") == 3]).startswith("WARNING"))
+        self.assertTrue(_phase_cell([c for c in checks.values() if c["scope"] == "hub" and c.get("phase") == 3]).startswith("FAIL"))
         for renderer in (render_text, render_markdown):
             output = renderer(report)
             actions = output.split("NEXT", 1)[1].split("NOT CHECKED", 1)[0] if renderer is render_text else output.split("## Next actions", 1)[1].split("##", 1)[0]
-            if renderer is render_text:
-                action_lines = actions.splitlines()
-                start = next(index for index, line in enumerate(action_lines) if line.startswith("  2."))
-                end = next(index for index in range(start + 1, len(action_lines)) if action_lines[index].startswith("  3."))
-                agent_action = "\n".join(action_lines[start:end])
-            else:
-                agent_action = next(line for line in actions.splitlines() if line.startswith("2. **oac-infra**"))
+            # The hub has its own agent-inputs gap, so the workload action is
+            # not a fixed number. Pick the oac-infra action for this workload.
+            agent_action = next(
+                block
+                for block in re.split(r"(?m)^(?=\s*\d+\. )", actions)
+                if "oac-infra" in block and "bu-ist-demo-workload0" in block
+            )
             self.assertIn("resource_class", agent_action)
             self.assertNotIn("mac_addr", agent_action)
             self.assertNotIn("expected present", " ".join(actions.split()))

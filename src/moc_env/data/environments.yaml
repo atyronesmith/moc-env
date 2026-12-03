@@ -46,3 +46,9 @@ cluster_scope:
   # Test clusters remain outside deployment scope even under a deployment hub.
   test_clusters:
     - andalusia
+
+# Host groups that intentionally have no boot_image_url, so the boot-image
+# check reports the cluster as not applicable instead of missing. Match the
+# Ansible group that holds the hosts (the vars.cluster group's child).
+boot_image_exempt_groups:
+  - compliant_dev_workload0_gpu

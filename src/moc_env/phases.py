@@ -12,6 +12,13 @@ if TYPE_CHECKING:
 DEPLOYMENT_GUIDE_PATH = "docs/infra-cluster-deployment.md"
 WORKLOAD_DEPLOYMENT_GUIDE_PATH = "docs/workload-cluster-deployment.md"
 
+# Checks that read the mac_addr and resource_class inputs used by
+# infra/update-agents.yaml. Hub agents are labelled the same way as workload
+# agents, so both scopes run the same check.
+AGENT_LABEL_INPUT_CHECKS = frozenset(
+    {"hub.agent_labels_inputs", "workload.agent_labels_inputs"}
+)
+
 
 @dataclass(frozen=True)
 class PhaseGuide:
@@ -19,9 +26,15 @@ class PhaseGuide:
 
     document: str
     heading: str
+    # Subsection anchor when the heading covers several documented phases.
+    anchor: str | None = None
 
-    def to_dict(self) -> dict[str, str]:
-        return {"document": self.document, "heading": self.heading}
+    def to_dict(self) -> dict[str, str | None]:
+        return {
+            "document": self.document,
+            "heading": self.heading,
+            "anchor": self.anchor,
+        }
 
 
 @dataclass(frozen=True)
@@ -78,8 +91,18 @@ _CLUSTER_CONFIGURATION = PhaseGuide(
 _WORKLOAD_INFRASTRUCTURE_CONFIGURATION = PhaseGuide(
     WORKLOAD_DEPLOYMENT_GUIDE_PATH, "Infrastructure Configuration"
 )
-_WORKLOAD_CLUSTER_CONFIGURATION = PhaseGuide(
-    WORKLOAD_DEPLOYMENT_GUIDE_PATH, "Cluster Deployment and Configuration"
+# The workload guide's "Cluster Deployment and Configuration" section now has
+# its own Phase 1-3 subsections, which are not the same numbering this module
+# reports. Link to the subsection that matches each phase instead.
+_WORKLOAD_CLUSTER_STAND_UP = PhaseGuide(
+    WORKLOAD_DEPLOYMENT_GUIDE_PATH,
+    "Cluster Deployment and Configuration",
+    "phase-1-stand-up-the-cluster",
+)
+_WORKLOAD_SHARED_SERVICES = PhaseGuide(
+    WORKLOAD_DEPLOYMENT_GUIDE_PATH,
+    "Cluster Deployment and Configuration",
+    "phase-3-shared-services",
 )
 HUB_PHASES: tuple[DeploymentPhase, ...] = (
     DeploymentPhase(
@@ -138,12 +161,12 @@ WORKLOAD_PHASES: tuple[DeploymentPhase, ...] = (
     DeploymentPhase(
         6,
         "oac-apps values",
-        _WORKLOAD_CLUSTER_CONFIGURATION,
+        _WORKLOAD_CLUSTER_STAND_UP,
     ),
     DeploymentPhase(
         7,
         "Shared-service prerequisites",
-        _WORKLOAD_CLUSTER_CONFIGURATION,
+        _WORKLOAD_SHARED_SERVICES,
     ),
 )
 
@@ -209,6 +232,11 @@ NOT_CHECKED: tuple[NotChecked, ...] = (
 )
 
 CHECK_PHASES: dict[str, CheckPhase] = {
+    "hub.agent_labels_inputs": CheckPhase(
+        3,
+        "Discovery image reference",
+        ("hub.boot_image",),
+    ),
     "workload.kubevirt_infrastructure_cluster": CheckPhase(1, "Host inventory entry"),
     "request.issue": CheckPhase(0, "Environment request"),
     "hub.inventory": CheckPhase(

@@ -118,6 +118,8 @@ all:
               hosts:
                 control-0:
                   node_name: MOC-R4PAC10U31-S1A
+                  mac_addr: 00:11:22:33:44:55
+                  resource_class: bu-ist-demo-control
         bu_ist_demo_workload0:
           vars:
             cluster: bu-ist-demo-workload0
@@ -489,6 +491,8 @@ all:
               hosts:
                 control-0:
                   node_name: MOC-R4PAC10U31-S1A
+                  mac_addr: 00:11:22:33:44:55
+                  resource_class: bu-ist-demo-control
         oac_dev_workload0:
           vars:
             cluster: oac-dev-workload0
@@ -497,6 +501,8 @@ all:
               hosts:
                 compute-0:
                   node_name: MOC-R4PAC10U31-S1B
+                  mac_addr: 00:11:22:33:44:56
+                  resource_class: bu-ist-demo-worker
         oac_dev_workload1:
           vars:
             cluster: oac-dev-workload1
@@ -505,6 +511,8 @@ all:
               hosts:
                 compute-1:
                   node_name: MOC-R4PAC10U31-S1C
+                  mac_addr: 00:11:22:33:44:57
+                  resource_class: fc430
         dizzy_infra:
           vars:
             cluster: dizzy-infra
@@ -513,6 +521,8 @@ all:
               hosts:
                 control-0:
                   node_name: MOC-R4PAC10U31-S1D
+                  mac_addr: 00:11:22:33:44:58
+                  resource_class: fc430
 """
         if repository == "CCI-MOC/oac-infra" and path == "hub-images/inventory.yml":
             return """

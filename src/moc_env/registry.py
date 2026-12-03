@@ -37,7 +37,12 @@ _ALLOWED_KEYS = {
     "deferred",
 }
 
-_ALLOWED_ROOT_KEYS = {"defaults", "environments", "cluster_scope"}
+_ALLOWED_ROOT_KEYS = {
+    "defaults",
+    "environments",
+    "cluster_scope",
+    "boot_image_exempt_groups",
+}
 _ALLOWED_CLUSTER_SCOPE_KEYS = {"deployment_hub_patterns", "test_clusters"}
 
 
@@ -53,6 +58,7 @@ class EnvironmentRegistry:
     default_required_components: tuple[str, ...] = ()
     deployment_hub_patterns: tuple[str, ...] = ()
     test_clusters: tuple[str, ...] = ()
+    boot_image_exempt_groups: tuple[str, ...] = ()
 
     @classmethod
     def load(
@@ -91,6 +97,10 @@ class EnvironmentRegistry:
             raise RegistryError("environments must be a mapping")
 
         deployment_patterns, test_clusters = _cluster_scope(document.get("cluster_scope"))
+        boot_image_exempt_groups = _string_list(
+            document.get("boot_image_exempt_groups", ()),
+            "boot_image_exempt_groups",
+        )
 
         issues: dict[str, int] = {}
         required: dict[str, tuple[str, ...]] = {}
@@ -159,6 +169,7 @@ class EnvironmentRegistry:
             ),
             deployment_hub_patterns=deployment_patterns,
             test_clusters=test_clusters,
+            boot_image_exempt_groups=boot_image_exempt_groups,
         )
 
     def issue(self, environment: str) -> int | None:
@@ -177,6 +188,11 @@ class EnvironmentRegistry:
 
     def deferred(self, environment: str) -> tuple[DeferredCheck, ...]:
         return self.deferred_checks.get(environment, ())
+
+    def boot_image_exempt(self, ansible_group: str | None) -> bool:
+        """Whether the group is known to have no boot_image_url by design."""
+
+        return bool(ansible_group) and ansible_group in self.boot_image_exempt_groups
 
     def is_deployment_hub(self, hub: str) -> bool:
         """Return whether a hub name matches a configured deployment pattern."""
@@ -323,3 +339,13 @@ def _deferred_list(value: Any, path: str) -> tuple[DeferredCheck, ...]:
             )
         )
     return tuple(entries)
+
+
+def _string_list(value: Any, path: str) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)) or not all(
+        isinstance(item, str) and item for item in value
+    ):
+        raise RegistryError(f"{path} must be a list of non-empty names")
+    if len(value) != len(set(value)):
+        raise RegistryError(f"{path} must not contain duplicate names")
+    return tuple(value)

@@ -114,7 +114,9 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
             "The check passes when exactly one URL is declared and its filename "
             "contains `{hub}` or the oac-shortened `{hub_short}`; the generic "
             "`discovery.iso` name, several different URLs, or an unrecognized "
-            "filename do not pass."
+            "filename do not pass. A group listed in "
+            "`boot_image_exempt_groups` in the registry is reported as not "
+            "applicable, because it is known to boot by hand."
         ),
         not_verified=(
             "The URL is never fetched, so the ISO's existence, checksum and "
@@ -128,7 +130,9 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
             "group. The check passes when exactly one URL is declared and its "
             "filename contains `{workload}`, its oac-shortened name, the parent "
             "hub `{hub}`, or the hub's oac-shortened name; `discovery.iso` and "
-            "unrecognized names do not pass."
+            "unrecognized names do not pass. A group listed in "
+            "`boot_image_exempt_groups` in the registry is reported as not "
+            "applicable, because it is known to boot by hand."
         ),
         not_verified=(
             "The URL is never fetched, so the image's existence, checksum and "
@@ -139,6 +143,22 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
         verifies=(
             "Reads infra/inventory/00hosts.yaml and infra/update-agents.yaml in "
             "CCI-MOC/oac-infra. Every `{workload}` host whose bm_management is "
+            "not `openstack` must declare both mac_addr and resource_class, and "
+            "the check passes when none of those hosts is missing either field. "
+            "resource_class is also compared with the node table in "
+            "docs/hardware-and-network-configuration.md, and a mismatch only "
+            "adds an advisory note."
+        ),
+        not_verified=(
+            "MAC address and resource-class formats are not validated, the "
+            "update-agents playbook is only checked for existence, and hosts "
+            "using bm_management openstack are skipped."
+        ),
+    ),
+    "hub.agent_labels_inputs": CheckDescription(
+        verifies=(
+            "Reads infra/inventory/00hosts.yaml and infra/update-agents.yaml in "
+            "CCI-MOC/oac-infra. Every `{hub}` host whose bm_management is "
             "not `openstack` must declare both mac_addr and resource_class, and "
             "the check passes when none of those hosts is missing either field. "
             "resource_class is also compared with the node table in "

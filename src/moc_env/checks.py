@@ -43,7 +43,7 @@ from .observed import (
     read_keycloak_observation,
     read_environment_observation,
 )
-from .phases import annotate_and_sort_checks
+from .phases import AGENT_LABEL_INPUT_CHECKS, annotate_and_sort_checks
 from .repositories import OAC_APPS_REPOSITORY
 from .registry import DEFAULT_REGISTRY_PATH, EnvironmentRegistry, RegistryError
 from .suggestions import attach_suggestions
@@ -75,6 +75,9 @@ _NEXT_ACTIONS = {
         "cluster group."
     ),
     "workload.agent_labels_inputs": (
+        "Edit the inventory inputs used by infra/update-agents.yaml."
+    ),
+    "hub.agent_labels_inputs": (
         "Edit the inventory inputs used by infra/update-agents.yaml."
     ),
     "workload.kubevirt_infrastructure_cluster": (
@@ -338,6 +341,34 @@ def _boot_image_state(
     return "partial"
 
 
+def _boot_image_exempt_groups(
+    hosts: list[dict[str, Any]],
+    exempt: tuple[str, ...],
+) -> list[str]:
+    """Return exempt groups when no other host lacks a boot_image_url.
+
+    A cluster is exempt only when every host without a boot_image_url belongs
+    to a group the registry lists, so a stray group in the same cluster still
+    produces the normal failure.
+    """
+
+    exempt_set = set(exempt)
+    groups = {
+        str(host.get("ansible_group"))
+        for host in hosts
+        if host.get("ansible_group") in exempt_set
+    }
+    if not groups:
+        return []
+    unexempt = [
+        host
+        for host in hosts
+        if not host.get("boot_image_url")
+        and host.get("ansible_group") not in exempt_set
+    ]
+    return [] if unexempt else sorted(groups)
+
+
 class StatusChecker:
     """Build a configuration-state report from public GitHub data."""
 
@@ -522,7 +553,7 @@ class StatusChecker:
         ]
         hub_defaults = f"hosted-clusters/{hub}/values.yaml"
 
-        if check.id == "workload.agent_labels_inputs":
+        if check.id in AGENT_LABEL_INPUT_CHECKS:
             add(infra, "infra/inventory/00hosts.yaml")
             add(infra, UPDATE_AGENTS_PATH)
             add(infra, HARDWARE_NETWORK_DOC_PATH)
@@ -669,6 +700,7 @@ class StatusChecker:
                 and item
                 not in {
                     "hub.inventory",
+                    "hub.agent_labels_inputs",
                     "hub.boot_image",
                     "workload.inventory",
                     "workload.boot_image",
@@ -986,6 +1018,7 @@ class StatusChecker:
                 ("hub.image_inventory", "Hub image inventory", "CCI-MOC/oac-infra", "hub-images/inventory.yml"),
                 ("hub.image_vars", "Hub image variables", "CCI-MOC/oac-infra", "hub-images/group_vars"),
                 ("hub.boot_image", "Hub discovery image", "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml"),
+                ("hub.agent_labels_inputs", "Hub agent-label inputs", "CCI-MOC/oac-infra", "infra/update-agents.yaml"),
                 ("hub.oidc_client", "Hub OIDC client", "CCI-MOC/moc-keycloak", "main.tf"),
                 ("hub.hosted_cluster_defaults", "Hub hosted-cluster defaults", "CCI-MOC/oac-apps", "hosted-clusters"),
                 ("hub.component_values", "Hub-wide component values", "CCI-MOC/oac-apps", "values"),
@@ -1323,15 +1356,15 @@ class StatusChecker:
                 )
             )
 
-            if inventory_scope == "workload":
-                results.append(
-                    self._workload_agent_labels_check(
-                        cluster,
-                        cluster_observation,
-                        observation.update_agents_present,
-                        observation.hardware_resource_classes,
-                    )
+            results.append(
+                self._agent_labels_check(
+                    cluster,
+                    inventory_scope,
+                    cluster_observation,
+                    observation.update_agents_present,
+                    observation.hardware_resource_classes,
                 )
+            )
 
             if not hosts:
                 continue
@@ -1349,6 +1382,9 @@ class StatusChecker:
                 else "workload.boot_image"
             )
             boot_scope = "hub" if is_hub else "workload"
+            exempt_groups_found = _boot_image_exempt_groups(
+                hosts, self.registry.boot_image_exempt_groups
+            )
             boot_present: dict[str, Any]
             boot_missing: dict[str, Any] | None
             if boot_state == "declared_in_main":
@@ -1416,11 +1452,26 @@ class StatusChecker:
                     )
                 }
             else:
-                boot_reason = "No boot image URL is inherited by the cluster host group."
-                boot_present = {"boot_image_url": None}
-                boot_missing = {
-                    "cluster_specific_image": f"{cluster}-agent-discovery.iso"
-                }
+                if exempt_groups_found:
+                    boot_state = "not_applicable"
+                    boot_reason = (
+                        "No boot image URL is expected for this cluster: "
+                        + ", ".join(
+                            f"`{group}`" for group in exempt_groups_found
+                        )
+                        + " is listed in `boot_image_exempt_groups` in the "
+                        "environment registry."
+                    )
+                    boot_present = {"boot_image_url": None}
+                    boot_missing = None
+                else:
+                    boot_reason = (
+                        "No boot image URL is inherited by the cluster host group."
+                    )
+                    boot_present = {"boot_image_url": None}
+                    boot_missing = {
+                        "cluster_specific_image": f"{cluster}-agent-discovery.iso"
+                    }
 
             results.append(
                 CheckResult(
@@ -1435,7 +1486,7 @@ class StatusChecker:
                     state=boot_state,
                     severity=(
                         "info"
-                        if boot_state == "declared_in_main"
+                        if boot_state in {"declared_in_main", "not_applicable"}
                         else (
                             "advisory"
                             if (
@@ -1453,6 +1504,7 @@ class StatusChecker:
                     present=boot_present,
                     missing=boot_missing,
                     evidence={
+                        "boot_image_exempt_groups": exempt_groups_found,
                         "generic_discovery_iso": bool(
                             boot_urls and boot_urls[0].endswith("discovery.iso")
                         ),
@@ -1481,7 +1533,11 @@ class StatusChecker:
                         ),
                     },
                     url=github_url(repository, inventory_path),
-                    next_action=_next_action(boot_id, boot_state),
+                    next_action=(
+                        None
+                        if boot_state == "not_applicable"
+                        else _next_action(boot_id, boot_state)
+                    ),
                 )
             )
 
@@ -1609,15 +1665,17 @@ class StatusChecker:
         )
         return results, environment
 
-    def _workload_agent_labels_check(
+    def _agent_labels_check(
         self,
         cluster: str,
+        scope: str,
         cluster_observation: ClusterInventoryObservation,
         update_agents_present: SourceValue,
         hardware_resource_classes: SourceValue,
     ) -> CheckResult:
         """Check host inputs consumed by infra/update-agents.yaml."""
 
+        check_id = f"{scope}.agent_labels_inputs"
         repository = OAC_INFRA_REPOSITORY
         ref = self.client.ref_for(repository)
         hosts = cluster_observation.hosts.value
@@ -1702,7 +1760,7 @@ class StatusChecker:
                     f"has `{mismatch['documented_resource_class']}`."
                 )
 
-        next_action = _next_action("workload.agent_labels_inputs", state)
+        next_action = _next_action(check_id, state)
         if next_action is not None:
             affected_hosts = ", ".join(sorted(missing_by_host)) or "none"
             missing_variables = (
@@ -1735,10 +1793,10 @@ class StatusChecker:
             )
 
         return CheckResult(
-            id="workload.agent_labels_inputs",
+            id=check_id,
             stage="Hardware and inventory",
             check=f"{cluster} update-agents inputs",
-            scope="workload",
+            scope=scope,
             cluster=cluster,
             repository=repository,
             path=UPDATE_AGENTS_PATH,

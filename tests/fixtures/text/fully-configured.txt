@@ -9,7 +9,7 @@ HUB PHASES
   ───────────────────────────────────────────────────  ─────────────────────────────────────────────
   1 Host inventory entry                               OK      1/1 checks
   2 Hub image inventory and…                           OK      3/3 checks
-  3 Discovery image reference                          OK      1/1 checks
+  3 Discovery image reference                          OK      2/2 checks
   4 Keycloak OIDC client                               OK      1/1 checks
   5 GitOps values and apps                             OK      8/8 checks
 

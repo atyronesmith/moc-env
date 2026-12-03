@@ -1,6 +1,6 @@
 bu-ist-demo · hub + workload · repo config as of 2026-11-16 12:34 UTC
 
-RESULT: 8 blocking gaps (workload 3) · 0 advisories · 16 of 30 checks pass
+RESULT: 8 blocking gaps (workload 3) · 0 advisories · 17 of 31 checks pass
 6 checks blocked by action 7
 Pull requests: skipped (--no-prs)
 
@@ -10,7 +10,7 @@ HUB PHASES
   ───────────────────────────────────────────────────  ─────────────────────────────────────────────
   1 Host inventory entry                               OK      1/1 checks
   2 Hub image inventory and…                           OK      3/3 checks
-  3 Discovery image reference                          FAIL    0/1 checks
+  3 Discovery image reference                          FAIL    1/2 checks
   4 Keycloak OIDC client                               OK      1/1 checks
   5 GitOps values and apps                             FAIL    4/8 checks
 
