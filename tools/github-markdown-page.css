@@ -29,8 +29,6 @@ body {
 
 .markdown-body .table-scroll {
   overflow-x: auto;
-  scrollbar-color: var(--borderColor-muted, #818b98) var(--bgColor-muted, #f6f8fa);
-  scrollbar-width: thin;
   padding-bottom: 8px;
 }
 
@@ -42,7 +40,7 @@ body {
 .markdown-body .table-scroll::-webkit-scrollbar {
   appearance: none;
   -webkit-appearance: none;
-  height: 10px;
+  height: 12px;
 }
 
 .markdown-body .table-scroll::-webkit-scrollbar-track {
@@ -57,6 +55,14 @@ body {
 
 .markdown-body .table-scroll::-webkit-scrollbar-thumb:hover {
   background-color: var(--fgColor-muted, #59636e);
+}
+
+/* Firefox has no ::-webkit-scrollbar; keep a visible thin bar there. */
+@supports not selector(::-webkit-scrollbar) {
+  .markdown-body .table-scroll {
+    scrollbar-color: var(--borderColor-muted, #818b98) var(--bgColor-muted, #f6f8fa);
+    scrollbar-width: thin;
+  }
 }
 
 @media (min-width: 1280px) {

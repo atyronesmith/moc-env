@@ -240,7 +240,7 @@ def render_index(report_set: ReportSet, manifest: dict[str, Any], *, html: bool)
             "<tr>"
             f"<td><strong>{html_module.escape(report['title'])}</strong><br>"
             f"<span class=\"muted\">{html_module.escape(report['id'])}</span></td>"
-            f"<td>{' '.join(links)}</td>"
+            f"<td>{', '.join(links)}</td>"
             f"<td>{html_module.escape(report['status'])}</td>"
             "</tr>"
         )

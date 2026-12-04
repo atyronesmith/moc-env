@@ -184,6 +184,20 @@ class RenderReportSetTest(unittest.TestCase):
         self.assertIn('href="status.md"', index)
         self.assertNotIn('href="status.html"', index)
 
+    def test_index_with_html_links_separates_formats(self) -> None:
+        report_set = load_report_set(self.config)
+        manifest = {
+            "generated_at": "2026-12-04T12:00:00Z",
+            "moc_env_ref": "v0.2.0",
+            "sources": {"oac-apps": "abc1234"},
+            "redaction": {"key_fingerprint": "abcd"},
+            "reports": [
+                {"id": "status", "title": "Status", "file": "status.md", "exit_code": 0, "status": "ok"}
+            ],
+        }
+        index = render_index(report_set, manifest, html=True)
+        self.assertIn('href="status.html">HTML</a>, <a href="status.md">Markdown', index)
+
 
 if __name__ == "__main__":
     unittest.main()
