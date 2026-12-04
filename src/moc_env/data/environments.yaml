@@ -21,7 +21,10 @@ defaults:
 environments:
   bu-ist-demo:
     issue: 666
+  oac-prod:
+    issue: 322
   compliant-dev:
+    issue: 787
     # The chart defaults enable user-workload monitoring and configure a 50Gi
     # platform volume. This hub intentionally has no local override file.
     required_local_cluster_components:

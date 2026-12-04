@@ -48,6 +48,14 @@ class FakeGitHubClient(GitHubClient):
                 "title": "RH HW Request - IS&T Tester cluster",
                 "html_url": "https://github.com/CCI-MOC/MOC-issues/issues/666",
             }
+        issue = re.fullmatch(r"/repos/CCI-MOC/MOC-issues/issues/(\d+)", path_or_url)
+        if issue:
+            number = issue.group(1)
+            return {
+                "state": "open",
+                "title": f"MOC issue {number}",
+                "html_url": f"https://github.com/CCI-MOC/MOC-issues/issues/{number}",
+            }
         raise AssertionError(f"unexpected get_json path: {path_or_url}")
 
     def get_tree(self, repository: str, ref: str = "main"):

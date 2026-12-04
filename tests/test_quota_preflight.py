@@ -163,7 +163,7 @@ class QuotaPreflightTest(unittest.TestCase):
 
     def test_preflight_matches_cold_counted_endpoints(self) -> None:
         cases = (
-            ("oac-prod", 10),
+            ("oac-prod", 12),
             ("bu-ist-demo", 12),
         )
         for environment, expected in cases:
