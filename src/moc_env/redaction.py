@@ -198,16 +198,21 @@ class Redactor:
         if any(not part.isdigit() or int(part) > 255 for part in parts):
             return value
         canonical = ".".join(str(int(part)) for part in parts)
+        address = ipaddress.IPv4Address(canonical)
+        if address.is_loopback or address.is_unspecified:
+            return value
         return self.token("ip", canonical)
 
     def _redact_ipv6(self, match: re.Match[str]) -> str:
         value = match.group(0)
         address, _, _zone = value.partition("%")
         try:
-            canonical = str(ipaddress.IPv6Address(address))
+            parsed = ipaddress.IPv6Address(address)
         except ValueError:
             return value
-        return self.token("ip", canonical)
+        if parsed.is_loopback or parsed.is_unspecified:
+            return value
+        return self.token("ip", str(parsed))
 
     def _redact_uuid(self, match: re.Match[str]) -> str:
         value = match.group(0)
@@ -268,14 +273,17 @@ def find_identifiers(
 
     def valid_ipv4(value: str) -> bool:
         parts = value.split(".")
-        return all(part.isdigit() and int(part) <= 255 for part in parts)
+        if not all(part.isdigit() and int(part) <= 255 for part in parts):
+            return False
+        address = ipaddress.IPv4Address(".".join(str(int(part)) for part in parts))
+        return not (address.is_loopback or address.is_unspecified)
 
     def valid_ipv6(value: str) -> bool:
         try:
-            ipaddress.IPv6Address(value.partition("%")[0])
+            address = ipaddress.IPv6Address(value.partition("%")[0])
         except ValueError:
             return False
-        return True
+        return not (address.is_loopback or address.is_unspecified)
 
     def valid_uuid(value: str) -> bool:
         return not _PLACEHOLDER_UUID.match(value)

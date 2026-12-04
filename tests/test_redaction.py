@@ -62,6 +62,11 @@ class RedactorTest(unittest.TestCase):
         redacted = self.redactor.redact("Generated 2026-11-19 21:01:09 UTC")
         self.assertIn("21:01:09", redacted)
 
+    def test_loopback_and_unspecified_addresses_are_preserved(self) -> None:
+        text = ":: ::1 127.0.0.1 ::-webkit-scrollbar"
+        self.assertEqual(self.redactor.redact(text), text)
+        self.assertEqual(find_identifiers(text), [])
+
     def test_mac_formats_share_one_token(self) -> None:
         text = "aa:bb:cc:dd:ee:ff AA-BB-CC-DD-EE-FF aabb.ccdd.eeff"
         redacted = self.redactor.redact(text)
