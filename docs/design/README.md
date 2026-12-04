@@ -12,6 +12,7 @@ in [../user-guide.md](../user-guide.md); the milestone history lives in
 | [review-fix-acceptance.md](review-fix-acceptance.md) | Acceptance criteria | Complete |
 | [2026-11-17-github-accounting-and-pr-review-verification.md](2026-11-17-github-accounting-and-pr-review-verification.md) | Verification record | Complete |
 | [2026-11-19-github-immutable-cache-hits.md](2026-11-19-github-immutable-cache-hits.md) | Verification record | Complete |
+| [2026-12-04-public-report-redaction.md](2026-12-04-public-report-redaction.md) | Design rationale | Scrubber implemented; publisher deferred |
 
 Design documents describe why a capability works the way it does. They may
 retain rejected alternatives and historical observations, so use the roadmap and

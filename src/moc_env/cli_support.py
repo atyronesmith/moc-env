@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import os
 import shutil
 import sys
 from dataclasses import replace
@@ -21,6 +22,15 @@ from .completion import mark_environment_argument, mark_file_argument
 from .diff_observed import hosted_dns_facts
 from .github import GitHubClient
 from .model import Environment
+from .redaction import (
+    DEFAULT_KEY_ENV,
+    REQUIRE_ENV,
+    RedactionError,
+    Redactor,
+    collect_sensitive_terms,
+    load_key,
+    mark_redacted,
+)
 from .registry import EnvironmentRegistry
 from .report import build_environment_diff, render_diff_markdown, render_diff_text, render_json
 
@@ -61,6 +71,38 @@ def add_output(
         )
     mark_file_argument(
         parser.add_argument("--output", help=help)
+    )
+    add_redaction_arguments(parser)
+
+
+def add_redaction_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add report redaction options to a command parser."""
+
+    group = parser.add_argument_group("report redaction")
+    group.add_argument(
+        "--redact",
+        action="store_true",
+        help=(
+            "Replace IP addresses, MAC addresses, hardware node names, and "
+            "personal identifiers with stable keyed pseudonyms"
+        ),
+    )
+    mark_file_argument(
+        group.add_argument(
+            "--redact-key-file",
+            metavar="PATH",
+            help=(
+                "File containing the redaction key "
+                f"(default: the {DEFAULT_KEY_ENV} environment variable)"
+            ),
+        )
+    )
+    group.add_argument(
+        "--redact-term",
+        action="append",
+        default=[],
+        metavar="TERM",
+        help="Additional literal value to replace with a stable token (repeatable)",
     )
 
 
@@ -258,7 +300,7 @@ def diff_handler(
         rendered = render_diff_markdown(diff)
     else:
         rendered = render_diff_text(diff)
-    write_output(args, rendered, "environment diff")
+    write_output(args, rendered, "environment diff", source=diff)
     return 0
 
 
@@ -301,9 +343,53 @@ class ProgressReporter:
             reporter.clear()
 
 
-def write_output(args: argparse.Namespace, rendered: str, label: str) -> int:
+def redact_output(
+    args: argparse.Namespace,
+    rendered: str,
+    *,
+    source: object | None = None,
+) -> str:
+    """Apply redaction and the publication marker when requested."""
+
+    if not getattr(args, "redact", False):
+        required = os.environ.get(REQUIRE_ENV, "").strip().lower()
+        if required not in {"", "0", "false", "no"}:
+            raise RedactionError(
+                f"{REQUIRE_ENV} is set; refusing to emit unredacted report output. "
+                "Pass --redact and set MOC_ENV_REDACTION_KEY."
+            )
+        return rendered
+    key = load_key(key_file=getattr(args, "redact_key_file", None))
+    terms = list(collect_sensitive_terms(source)) if source is not None else []
+    terms.extend(getattr(args, "redact_term", ()) or ())
+    redactor = Redactor(key, tuple(terms))
+    redacted = redactor.redact(rendered)
+    fmt = getattr(args, "format", None)
+    if not fmt:
+        output = getattr(args, "output", None)
+        suffix = Path(output).suffix.lower() if output else ""
+        fmt = {"yaml": "yaml", "yml": "yaml"}.get(suffix.removeprefix("."), "text")
+    print(
+        f"moc-env: redacted identifiers with key fingerprint {redactor.fingerprint}",
+        file=sys.stderr,
+    )
+    return mark_redacted(redacted, fmt, redactor.fingerprint)
+
+
+def write_output(
+    args: argparse.Namespace,
+    rendered: str,
+    label: str,
+    *,
+    source: object | None = None,
+) -> int:
     ProgressReporter.clear_all()
-    if not args.output:
+    try:
+        rendered = redact_output(args, rendered, source=source)
+    except RedactionError as exc:
+        print(f"moc-env: {exc}", file=sys.stderr)
+        return 2
+    if not getattr(args, "output", None):
         print(rendered, end="")
         return 0
     output_path = Path(args.output)

@@ -64,6 +64,9 @@ These options appear on most repository-reading commands.
 |---|---|
 | `--format {text,json,markdown}` | Select report format. The accepted set depends on the command. |
 | `--output FILE` | Write the report there instead of stdout. An omitted `--format` is inferred from `.md`, `.markdown`, `.json`, or `.txt`. |
+| `--redact` | Replace IP and MAC addresses, hardware node names, and personal identifiers with stable keyed pseudonyms before writing the report. |
+| `--redact-key-file PATH` | Read the redaction key from a file instead of `MOC_ENV_REDACTION_KEY`. |
+| `--redact-term TERM` | Replace an additional literal value, such as a host name outside a `node_name` field. Repeatable. |
 | `--offline` | Read only the local GitHub response cache; fail on a miss. Mutually exclusive with `--refresh`. |
 | `--refresh` | Ignore cached responses and fetch current data. Mutually exclusive with `--offline`. |
 | `--backend {tarball,api}` | Read repository files from commit tarballs (default) or the per-file API. |
@@ -82,6 +85,56 @@ Exit codes are consistent across the CLI:
 | Successful report, export, plan, validation, or comparison without hard differences | `0` |
 | Hard comparison difference, status gap matching `--fail-on`, or live drift | `1` |
 | Invalid input, failed repository read, offline cache miss, parse failure, or output failure | `2` |
+
+### Report redaction
+
+Reports are unredacted by default for local inspection. Pass `--redact` before
+sharing or publishing a report:
+
+```sh
+export MOC_ENV_REDACTION_KEY="$(openssl rand -hex 32)"
+moc-env status oac-prod --format markdown --redact --output site/status.md
+```
+
+The key must be at least 16 bytes. Hex strings of 32 characters or more are
+decoded as bytes; other values are used as UTF-8. The same key and identifier
+always produce the same token, so repeated publications remain diffable.
+Rotating the key changes every token and should be followed by a full republish.
+
+Redacted output replaces:
+
+- IPv4 and IPv6 addresses, including address literals inside URLs;
+- MAC addresses in colon, hyphen, and Cisco dotted forms;
+- hardware node names and other values under keys such as `node_name`;
+- email addresses, phone numbers, non-placeholder UUIDs, and macOS home paths.
+
+It deliberately keeps repository names, paths, chart names, commit SHAs, issue
+and pull-request numbers, environment and cluster names, and role-and-ordinal
+host names such as `control-0`. Redacted Markdown and text carry a footer with
+a short key fingerprint; redacted JSON objects gain a top-level `redaction`
+object.
+
+Set `MOC_ENV_REQUIRE_REDACTION=1` to make report output fail unless `--redact`
+is present. Publishing jobs should set it so a renderer change cannot silently
+emit raw identifiers. Before deploying, scan the rendered files with
+`python tools/check_redaction.py SITE_DIR`.
+
+### Public report policy
+
+Published reports are repository-based only. Chart-value notes can embed
+operator commands from `oac-apps`, such as `oc get pvc` or
+`oc adm release info`. The `charts --view page` and `charts --view reference`
+views include those notes; the summary, cluster, and status views do not.
+
+Publishing jobs should run:
+
+```sh
+python tools/check_public_reports.py SITE_DIR
+```
+
+The gate fails on `oc`, `kubectl`, and `openshift-install` command lines. A
+report tool never executes those commands; `moc-env` is read-only and reads
+repository configuration from GitHub.
 
 ## Discovery and repository status
 

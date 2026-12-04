@@ -66,6 +66,7 @@ from .cli_support import (
     add_credential_arguments,
     add_format_argument,
     add_output,
+    add_redaction_arguments,
     configure_diff,
     configure_status,
     diff_handler,
@@ -104,6 +105,7 @@ def _add_report_arguments(
 def _configure_list(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--format", choices=("text", "json"), default="text", help="Output format")
     _add_credential_arguments(parser)
+    add_redaction_arguments(parser)
 
 
 def _configure_completion(parser: argparse.ArgumentParser) -> None:
@@ -351,10 +353,7 @@ def _list_handler(args: argparse.Namespace, **_context: Any) -> int:
             width=_text_output_width(args, default=REPORT_LIST_TEXT_WIDTH),
         )
     )
-    if getattr(args, "output", None):
-        return write_output(args, rendered, f"{args.format} environment list")
-    print(rendered, end="")
-    return 0
+    return write_output(args, rendered, f"{args.format} environment list", source=environments)
 
 
 def _refresh_doc_catalog_handler(args: argparse.Namespace, **_context: Any) -> int:
@@ -815,7 +814,7 @@ def _status_handler(
             details=args.details,
             width=_text_output_width(args),
         )
-    exit_code = write_output(args, rendered, f"{args.format} report")
+    exit_code = write_output(args, rendered, f"{args.format} report", source=report_dict)
     if exit_code:
         return exit_code
     if report.rate_limited:

@@ -1128,6 +1128,34 @@ Most commands support `--format` and `--output`:
 - chart-values reference: Markdown;
 - exports: YAML.
 
+### Redacting a report
+
+Reports are unredacted by default for local inspection. When a report will be
+shared or published, add `--redact`:
+
+```sh
+export MOC_ENV_REDACTION_KEY="$(openssl rand -hex 32)"
+moc-env status oac-prod --format markdown --redact \
+  --output reports/oac-prod-redacted.md
+```
+
+Redaction replaces IPv4 and IPv6 addresses, MAC addresses, hardware node names,
+and personal identifiers with stable keyed tokens such as `ip:4a1b9c2d3e`.
+Repository names, paths, chart names, commit SHAs, environment names, and
+role-and-ordinal host names such as `control-0` stay visible. The result is
+useful for review and diffing, but exact identifiers require running the
+command yourself without `--redact`.
+
+The key comes from `MOC_ENV_REDACTION_KEY` or `--redact-key-file`. Use
+`--redact-term TERM` for a host name that is not carried in a `node_name`-style
+field. Keep the key stable between publications so tokens remain comparable;
+rotating it changes every token. Never publish without a key: the command fails
+rather than falling back to an unkeyed hash.
+
+For automated publishing, set `MOC_ENV_REQUIRE_REDACTION=1`. Report output then
+fails unless `--redact` is present. Scan the rendered files with
+`python tools/check_redaction.py SITE_DIR` before uploading them.
+
 Status-specific options:
 
 | Option | Effect |
@@ -1358,4 +1386,9 @@ Current commands do not:
 - claim deployment, health, or compliance.
 
 Reports remain local unless you deliberately publish them with an external
-tool such as `gh gist create`. No Make target publishes reports.
+tool such as `gh gist create`. No Make target publishes reports. Use
+`--redact` and `tools/check_redaction.py` before publishing anything outside
+the workstation. Published reports should be repository-based only; run
+`tools/check_public_reports.py` to reject embedded `oc` or `kubectl` runbook
+commands. See [Report redaction](commands.md#report-redaction) and
+[Public report policy](commands.md#public-report-policy).
