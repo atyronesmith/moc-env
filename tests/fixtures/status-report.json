@@ -245,6 +245,7 @@
       "actual": [
         {
           "bm_management": null,
+          "documented_mac_addr": null,
           "documented_resource_class": "bu-ist-demo-control",
           "host": "control-0",
           "mac_addr": "00:11:22:33:44:55",
@@ -261,6 +262,7 @@
         "agent_label_hosts": [
           {
             "bm_management": null,
+            "documented_mac_addr": null,
             "documented_resource_class": "bu-ist-demo-control",
             "host": "control-0",
             "mac_addr": "00:11:22:33:44:55",
@@ -286,6 +288,7 @@
           "name": "0",
           "value": {
             "bm_management": null,
+            "documented_mac_addr": null,
             "documented_resource_class": "bu-ist-demo-control",
             "host": "control-0",
             "mac_addr": "00:11:22:33:44:55",
@@ -1127,6 +1130,7 @@
       "actual": [
         {
           "bm_management": "ipmi",
+          "documented_mac_addr": null,
           "documented_resource_class": "bu-ist-demo-worker",
           "host": "compute-0",
           "mac_addr": "00:11:22:33:44:55",
@@ -1143,6 +1147,7 @@
         "agent_label_hosts": [
           {
             "bm_management": "ipmi",
+            "documented_mac_addr": null,
             "documented_resource_class": "bu-ist-demo-worker",
             "host": "compute-0",
             "mac_addr": "00:11:22:33:44:55",
@@ -1168,6 +1173,7 @@
           "name": "0",
           "value": {
             "bm_management": "ipmi",
+            "documented_mac_addr": null,
             "documented_resource_class": "bu-ist-demo-worker",
             "host": "compute-0",
             "mac_addr": "00:11:22:33:44:55",

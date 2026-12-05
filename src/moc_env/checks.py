@@ -27,6 +27,7 @@ from .observed import (
     BARE_METAL_WORKLOAD_CHECKS,
     AppsObservation,
     ClusterInventoryObservation,
+    HubVariablesObservation,
     InfraObservation,
     IssueObservation,
     KeycloakObservation,
@@ -39,6 +40,7 @@ from .observed import (
     is_kubevirt_hosted,
     discover_workload_clusters,
     observe_workload_platforms,
+    parse_hub_variable_macs,
     read_infra_observation,
     read_keycloak_observation,
     read_environment_observation,
@@ -1363,6 +1365,7 @@ class StatusChecker:
                     cluster_observation,
                     observation.update_agents_present,
                     observation.hardware_resource_classes,
+                    observation.hub_variables,
                 )
             )
 
@@ -1672,6 +1675,7 @@ class StatusChecker:
         cluster_observation: ClusterInventoryObservation,
         update_agents_present: SourceValue,
         hardware_resource_classes: SourceValue,
+        hub_variables: HubVariablesObservation,
     ) -> CheckResult:
         """Check host inputs consumed by infra/update-agents.yaml."""
 
@@ -1680,6 +1684,11 @@ class StatusChecker:
         ref = self.client.ref_for(repository)
         hosts = cluster_observation.hosts.value
         documented_resource_classes = hardware_resource_classes.value
+        hub_mac_addresses = parse_hub_variable_macs(
+            hub_variables.values.value
+            if isinstance(hub_variables.values.value, dict)
+            else {}
+        )
         rows = [
             {
                 "host": host.get("name"),
@@ -1687,6 +1696,9 @@ class StatusChecker:
                 "bm_management": host.get("bm_management"),
                 "mac_addr": host.get("mac_addr"),
                 "resource_class": host.get("resource_class"),
+                "documented_mac_addr": hub_mac_addresses.get(
+                    str(host.get("node_name") or "").lower()
+                ),
                 "documented_resource_class": documented_resource_classes.get(
                     host.get("node_name")
                 ),
@@ -1792,6 +1804,16 @@ class StatusChecker:
                 "must match the value the NodePool selects on."
             )
 
+        evidence = {
+            "agent_label_hosts": rows,
+            "missing_variables": missing_by_host,
+            "resource_class_mismatches": resource_class_mismatches,
+            "resource_class_documentation_path": HARDWARE_NETWORK_DOC_PATH,
+            "openstack_hosts_skipped": len(rows) - len(checked_rows),
+        }
+        if hub_mac_addresses:
+            evidence["mac_documentation_path"] = hub_variables.values.path
+
         return CheckResult(
             id=check_id,
             stage="Hardware and inventory",
@@ -1817,13 +1839,7 @@ class StatusChecker:
                 "complete_host_count": len(checked_rows) - len(missing_by_host),
             },
             missing={"hosts": missing_by_host} if missing_by_host else None,
-            evidence={
-                "agent_label_hosts": rows,
-                "missing_variables": missing_by_host,
-                "resource_class_mismatches": resource_class_mismatches,
-                "resource_class_documentation_path": HARDWARE_NETWORK_DOC_PATH,
-                "openstack_hosts_skipped": len(rows) - len(checked_rows),
-            },
+            evidence=evidence,
             url=github_url(repository, UPDATE_AGENTS_PATH),
             next_action=next_action,
         )

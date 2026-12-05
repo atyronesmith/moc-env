@@ -1075,9 +1075,15 @@ def _agent_label_markdown_action(
         for row in evidence.get("agent_label_hosts") or []
         if isinstance(row, dict)
     }
-    documentation_path = evidence.get("resource_class_documentation_path")
-    documentation_url = None
-    if isinstance(documentation_path, str) and documentation_path:
+    documented_macs = {
+        row.get("host"): row.get("documented_mac_addr")
+        for row in evidence.get("agent_label_hosts") or []
+        if isinstance(row, dict)
+    }
+
+    def source_url(path: Any) -> str | None:
+        if not isinstance(path, str) or not path:
+            return None
         source = next(
             (
                 source
@@ -1087,9 +1093,12 @@ def _agent_label_markdown_action(
             None,
         )
         ref = source.get("sha") if source else check.get("ref", "main")
-        documentation_url = (
-            f"https://github.com/{check['repository']}/blob/{ref}/{documentation_path}"
-        )
+        return f"https://github.com/{check['repository']}/blob/{ref}/{path}"
+
+    documentation_path = evidence.get("resource_class_documentation_path")
+    documentation_url = source_url(documentation_path)
+    mac_documentation_path = evidence.get("mac_documentation_path")
+    mac_documentation_url = source_url(mac_documentation_path)
     for host in sorted(missing):
         lines.append(f"   - `{host}`")
         for name in sorted(missing[host]):
@@ -1106,8 +1115,20 @@ def _agent_label_markdown_action(
                 else:
                     source_note = ""
                 line += (
-                    f" Documented value: `{documented[host]}`{source_note}; "
-                    "verify the NodePool selector."
+                    f" Documented value: `{documented[host]}`{source_note}."
+                )
+            elif name == "mac_addr" and documented_macs.get(host):
+                if mac_documentation_url:
+                    mac_source_note = (
+                        f" from [{mac_documentation_path}]({mac_documentation_url})"
+                    )
+                elif isinstance(mac_documentation_path, str) and mac_documentation_path:
+                    mac_source_note = f" from `{mac_documentation_path}`"
+                else:
+                    mac_source_note = ""
+                line += (
+                    f" Documented value: `{documented_macs[host]}`{mac_source_note}; "
+                    "confirm it is the NIC the agent boots from."
                 )
             lines.append(line)
     for item in evidence.get("resource_class_mismatches") or []:

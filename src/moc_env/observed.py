@@ -291,6 +291,40 @@ def parse_hardware_resource_classes(markdown: str) -> dict[str, str]:
     return values
 
 
+def parse_hub_variable_macs(values: Any) -> dict[str, str]:
+    """Map lowercase hostnames in hub-image variables to their MAC addresses.
+
+    The hub-image files pair ``masterN_hostname``/``masterN_mac`` scalars and
+    ``workers`` list items with ``hostname``/``mac`` keys.  Hostnames are
+    lowercased because inventory uses ``MOC-R4PAC10U11-S3`` while the hub
+    variables use ``moc-r4pac10u11-s3``.
+    """
+
+    macs: dict[str, str] = {}
+
+    def record(hostname: Any, mac: Any) -> None:
+        if isinstance(hostname, str) and isinstance(mac, str):
+            name = hostname.strip().lower()
+            address = mac.strip()
+            if name and address:
+                macs[name] = address
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if isinstance(key, str) and key.endswith("_hostname"):
+                    record(value, node.get(f"{key[: -len('_hostname')]}_mac"))
+            record(node.get("hostname"), node.get("mac"))
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(values)
+    return macs
+
+
 @dataclass(frozen=True)
 class IssueObservation:
     """Normalized MOC issue intent."""
