@@ -1053,6 +1053,8 @@ def _action_description(check: dict[str, Any], report: dict[str, Any]) -> str:
 def _agent_label_markdown_action(
     check: dict[str, Any],
     report: dict[str, Any],
+    *,
+    redact: bool = False,
 ) -> tuple[str, list[str]] | None:
     """Render missing agent-label inputs as host and input bullets."""
 
@@ -1126,10 +1128,16 @@ def _agent_label_markdown_action(
                     mac_source_note = f" from `{mac_documentation_path}`"
                 else:
                     mac_source_note = ""
-                line += (
-                    f" Documented value: `{documented_macs[host]}`{mac_source_note}; "
-                    "confirm it is the NIC the agent boots from."
-                )
+                if redact:
+                    line += (
+                        f" A MAC address is documented{mac_source_note}; "
+                        "confirm it is the NIC the agent boots from."
+                    )
+                else:
+                    line += (
+                        f" Documented value: `{documented_macs[host]}`{mac_source_note}; "
+                        "confirm it is the NIC the agent boots from."
+                    )
             lines.append(line)
     for item in evidence.get("resource_class_mismatches") or []:
         lines.append(
@@ -2362,7 +2370,9 @@ def _suggestion_lines(check: dict[str, Any], *, markdown: bool, details: bool = 
     return lines
 
 
-def _markdown_next_actions(report: dict[str, Any]) -> list[str]:
+def _markdown_next_actions(
+    report: dict[str, Any], *, redact: bool = False
+) -> list[str]:
     checks = report["checks"]
     pass_states = {"declared_in_main", "requested", "pr_merged"}
     gaps = [
@@ -2386,7 +2396,7 @@ def _markdown_next_actions(report: dict[str, Any]) -> list[str]:
             (check.get("id"), check.get("cluster")), number
         )
     for number, check in enumerate(gaps, start=1):
-        structured = _agent_label_markdown_action(check, report)
+        structured = _agent_label_markdown_action(check, report, redact=redact)
         if structured is None:
             action = _action_description(check, report)
             detail_lines: list[str] = []
@@ -2585,7 +2595,7 @@ def _markdown_legend(report: dict[str, Any]) -> list[str]:
     return lines
 
 
-def render_markdown(report: dict[str, Any]) -> str:
+def render_markdown(report: dict[str, Any], *, redact: bool = False) -> str:
     environment = report["environment"]
     scope = report.get("scope", "environment")
     lines = [
@@ -2600,7 +2610,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
     ]
     lines.extend(_markdown_phase_table(report))
-    lines.extend(_markdown_next_actions(report))
+    lines.extend(_markdown_next_actions(report, redact=redact))
     lines.extend(_markdown_deferred(report))
     lines.extend(_markdown_manual_checks(report))
     lines.extend(["## Details", ""])

@@ -807,7 +807,9 @@ def _status_handler(
     if args.format == "json":
         rendered = render_json(report_dict)
     elif args.format == "markdown":
-        rendered = render_markdown(report_dict)
+        rendered = render_markdown(
+            report_dict, redact=bool(getattr(args, "redact", False))
+        )
     else:
         rendered = render_text(
             report_dict,
