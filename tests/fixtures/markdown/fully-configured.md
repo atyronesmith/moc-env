@@ -8,7 +8,7 @@ Generated 2026-11-16 12:34 UTC · MOC issue: [#666](https://github.com/CCI-MOC/M
 
 ### Hub phases
 
-| Phase | HUB bu-ist-demo-infra |
+| Phase | HUB `bu-ist-demo-infra` |
 |---|---:|
 | 1 Host inventory entry | OK 1/1 checks |
 | 2 Hub image inventory and vars | OK 3/3 checks |
@@ -18,7 +18,7 @@ Generated 2026-11-16 12:34 UTC · MOC issue: [#666](https://github.com/CCI-MOC/M
 
 ### Workload phases
 
-| Phase | WORKLOAD bu-ist-demo-workload0 |
+| Phase | WORKLOAD `bu-ist-demo-workload0` |
 |---|---:|
 | 1 Host inventory entry | OK 1/1 checks |
 | 2 Hub agent discovery ISO | OK 1/1 checks |
@@ -34,18 +34,18 @@ Nothing to do in the repositories this tool reads.
 
 ## Not checked — verify by hand
 
-- **Configure cluster and storage networks and firewalls for bu-ist-demo-infra** (phase 1) — The repositories read by this tool do not describe the switch, network, or firewall state required for bu-ist-demo-infra. Documented at [docs/infra-cluster-deployment.md → Infrastructure Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#infrastructure-configuration).
-- **Store the bu-ist-demo-infra SSH key and kubeadmin credentials in AWS Secrets Manager** (phase 2) — Secrets Manager is outside the public repositories read by this tool, so it cannot verify cluster/bu-ist-demo-infra/sshkey or cluster/bu-ist-demo-infra/kubeadmin. Documented at [docs/infra-cluster-deployment.md → Cluster Deployment](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-deployment).
-- **Place the pull secret and SSH key under hub-images/credentials/bu-ist-demo-infra** (phase 2) — The documented credential directory is intentionally not committed, so repository state cannot prove that its files exist for bu-ist-demo-infra. Documented at [docs/infra-cluster-deployment.md → Cluster Deployment](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-deployment).
-- **Run create_agent_install_media and copy the bu-ist-demo-infra ISO to the bastion host** (phase 3) — Running the playbook and copying the generated discovery ISO leave no trace that this tool can verify in the repositories it reads. Documented at [docs/infra-cluster-deployment.md → Cluster Deployment](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-deployment).
-- **Bootstrap Argo CD for bu-ist-demo-infra** (phase 5) — Running setup-gitops.sh and applying the bootstrap Helm template changes live cluster state, which this repository-only report cannot verify. Documented at [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration).
+- **Configure cluster and storage networks and firewalls for `bu-ist-demo-infra`** (phase 1) — The repositories read by this tool do not describe the switch, network, or firewall state required for `bu-ist-demo-infra`. Documented at [docs/infra-cluster-deployment.md → Infrastructure Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#infrastructure-configuration).
+- **Store the `bu-ist-demo-infra` SSH key and kubeadmin credentials in AWS Secrets Manager** (phase 2) — Secrets Manager is outside the public repositories read by this tool, so it cannot verify cluster/bu-ist-demo-infra/sshkey or cluster/bu-ist-demo-infra/kubeadmin. Documented at [docs/infra-cluster-deployment.md → Cluster Deployment](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-deployment).
+- **Place the pull secret and SSH key under hub-images/credentials/bu-ist-demo-infra** (phase 2) — The documented credential directory is intentionally not committed, so repository state cannot prove that its files exist for `bu-ist-demo-infra`. Documented at [docs/infra-cluster-deployment.md → Cluster Deployment](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-deployment).
+- **Run create_agent_install_media and copy the `bu-ist-demo-infra` ISO to the bastion host** (phase 3) — Running the playbook and copying the generated discovery ISO leave no trace that this tool can verify in the repositories it reads. Documented at [docs/infra-cluster-deployment.md → Cluster Deployment](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-deployment).
+- **Bootstrap Argo CD for `bu-ist-demo-infra`** (phase 5) — Running setup-gitops.sh and applying the bootstrap Helm template changes live cluster state, which this repository-only report cannot verify. Documented at [docs/infra-cluster-deployment.md → Cluster Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/infra-cluster-deployment.md#cluster-configuration).
 - **Agents visible in hardware-inventory** (phase 4) — Agent visibility in the hub's hardware-inventory namespace requires live cluster state that repository configuration cannot prove. Documented at [docs/workload-cluster-deployment.md → Infrastructure Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#infrastructure-configuration).
 - **Agents labelled and approved** (phase 5) — Labelling and approving agents with update-agents.yaml changes live hub cluster state that repository configuration cannot prove. Documented at [docs/workload-cluster-deployment.md → Infrastructure Configuration](https://github.com/CCI-MOC/oac-apps/blob/main/docs/workload-cluster-deployment.md#infrastructure-configuration).
 
 ## Details
 
 <details>
-<summary>OK: bu-ist-demo-infra host inventory — The inventory contains a bu-ist-demo-infra group with 1 hosts.</summary>
+<summary>OK: `bu-ist-demo-infra` host inventory — The inventory contains a `bu-ist-demo-infra` group with 1 hosts.</summary>
 
 Source: CCI-MOC/oac-infra · [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml) @ main (2222222)
 
@@ -68,11 +68,11 @@ Not verified: Host names, node_name values, MAC addresses, boot images and group
 </details>
 
 <details>
-<summary>OK: Hub image inventory — The hub-image inventory contains the all.children.bu-ist-demo-infra key.</summary>
+<summary>OK: Hub image inventory — The hub-image inventory contains the all.children.`bu-ist-demo-infra` key.</summary>
 
 Source: CCI-MOC/oac-infra · [`hub-images/inventory.yml`](https://github.com/CCI-MOC/oac-infra/blob/main/hub-images/inventory.yml) @ main (2222222)
 
-Verifies: Reads hub-images/inventory.yml in CCI-MOC/oac-infra as YAML and looks for the all.children.bu-ist-demo-infra key. The check passes when that key exists, whatever hosts or variables it contains.
+Verifies: Reads hub-images/inventory.yml in CCI-MOC/oac-infra as YAML and looks for the all.children.`bu-ist-demo-infra` key. The check passes when that key exists, whatever hosts or variables it contains.
 Not verified: The hosts, images and variables under the key are not inspected, so an empty or placeholder entry passes.
 
 | Field | Expected | Observed |
@@ -117,7 +117,7 @@ Not verified: Only A records in that one zonefile are compared; CNAMEs, TTLs, de
 </details>
 
 <details>
-<summary>OK: bu-ist-demo-infra update-agents inputs — Every non-openstack host has the mac_addr and resource_class inputs required by infra/update-agents.yaml.</summary>
+<summary>OK: `bu-ist-demo-infra` update-agents inputs — Every non-openstack host has the mac_addr and resource_class inputs required by infra/update-agents.yaml.</summary>
 
 Source: CCI-MOC/oac-infra · [`infra/update-agents.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/update-agents.yaml) @ main (2222222)
 
@@ -150,7 +150,7 @@ Documented hardware classes are reference information, not defaults or required 
 </details>
 
 <details>
-<summary>OK: bu-ist-demo-infra boot image — The boot image URL is specific to bu-ist-demo-infra.</summary>
+<summary>OK: `bu-ist-demo-infra` boot image — The boot image URL is specific to `bu-ist-demo-infra`.</summary>
 
 Source: CCI-MOC/oac-infra · [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml) @ main (2222222)
 
@@ -272,7 +272,7 @@ Not verified: Only path existence is tested; the file contents are not read, so 
 </details>
 
 <details>
-<summary>OK: Hub Pure storage realm — The bu-ist-demo-infra Pure storage realm reports subnet_vlan, subnet_prefix and s3_endpoint.</summary>
+<summary>OK: Hub Pure storage realm — The `bu-ist-demo-infra` Pure storage realm reports subnet_vlan, subnet_prefix and s3_endpoint.</summary>
 
 Source: CCI-MOC/everpure-moc · [`ansible/group_vars/all/realms.yaml`](https://github.com/CCI-MOC/everpure-moc/blob/main/ansible/group_vars/all/realms.yaml) @ main (5555555)
 
@@ -289,7 +289,7 @@ Not verified: The three values are not validated against the hub machine network
 </details>
 
 <details>
-<summary>OK: Hub moc-aws OIDC cluster — The moc-aws OIDC cluster entry for bu-ist-demo-infra is present.</summary>
+<summary>OK: Hub moc-aws OIDC cluster — The moc-aws OIDC cluster entry for `bu-ist-demo-infra` is present.</summary>
 
 Source: CCI-MOC/moc-aws · [`main.tf`](https://github.com/CCI-MOC/moc-aws/blob/main/main.tf) @ main (6666666)
 
@@ -304,7 +304,7 @@ Not verified: The block's other attributes are not inspected, and the OIDC provi
 </details>
 
 <details>
-<summary>OK: Hub moc-aws cert-manager policy — The cert-manager policy entry cert_manager_policies names bu-ist-demo-infra in policy_name or cluster_subdomain.</summary>
+<summary>OK: Hub moc-aws cert-manager policy — The cert-manager policy entry cert_manager_policies names `bu-ist-demo-infra` in policy_name or cluster_subdomain.</summary>
 
 Source: CCI-MOC/moc-aws · [`cert-manager-policies.tf`](https://github.com/CCI-MOC/moc-aws/blob/main/cert-manager-policies.tf) @ main (6666666)
 
@@ -332,7 +332,7 @@ Not verified: The rest of the hub block and the AWS-side secret store are not in
 </details>
 
 <details>
-<summary>OK: bu-ist-demo-workload0 host inventory — The inventory contains a bu-ist-demo-workload0 group with 1 hosts.</summary>
+<summary>OK: `bu-ist-demo-workload0` host inventory — The inventory contains a `bu-ist-demo-workload0` group with 1 hosts.</summary>
 
 Source: CCI-MOC/oac-infra · [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml) @ main (2222222)
 
@@ -355,7 +355,7 @@ Not verified: Host names, node_name values, MAC addresses, boot images and group
 </details>
 
 <details>
-<summary>OK: bu-ist-demo-workload0 boot image — The boot image URL identifies the workload or its parent hub bu-ist-demo-infra.</summary>
+<summary>OK: `bu-ist-demo-workload0` boot image — The boot image URL identifies the workload or its parent hub `bu-ist-demo-infra`.</summary>
 
 Source: CCI-MOC/oac-infra · [`infra/inventory/00hosts.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/inventory/00hosts.yaml) @ main (2222222)
 
@@ -371,7 +371,7 @@ Status rule: The workload boot-image filename may contain the workload name `bu-
 </details>
 
 <details>
-<summary>OK: bu-ist-demo-workload0 update-agents inputs — Every non-openstack host has the mac_addr and resource_class inputs required by infra/update-agents.yaml.</summary>
+<summary>OK: `bu-ist-demo-workload0` update-agents inputs — Every non-openstack host has the mac_addr and resource_class inputs required by infra/update-agents.yaml.</summary>
 
 Source: CCI-MOC/oac-infra · [`infra/update-agents.yaml`](https://github.com/CCI-MOC/oac-infra/blob/main/infra/update-agents.yaml) @ main (2222222)
 
@@ -560,7 +560,7 @@ Not verified: Addresses are compared as strings, so equivalent CIDR and bare-IP 
 </details>
 
 <details>
-<summary>OK: Workload internal address duplicates — No address is used by more than one field of bu-ist-demo-workload0.</summary>
+<summary>OK: Workload internal address duplicates — No address is used by more than one field of `bu-ist-demo-workload0`.</summary>
 
 Source: CCI-MOC/oac-apps · [`hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml`](https://github.com/CCI-MOC/oac-apps/blob/main/hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml) @ main (3333333)
 
@@ -577,7 +577,7 @@ Not verified: The report does not prove whether sharing an address is intentiona
 </details>
 
 <details>
-<summary>OK: Workload Pure storage realm — The bu-ist-demo-workload0 Pure storage realm reports subnet_vlan, subnet_prefix and s3_endpoint.</summary>
+<summary>OK: Workload Pure storage realm — The `bu-ist-demo-workload0` Pure storage realm reports subnet_vlan, subnet_prefix and s3_endpoint.</summary>
 
 Source: CCI-MOC/everpure-moc · [`ansible/group_vars/all/realms.yaml`](https://github.com/CCI-MOC/everpure-moc/blob/main/ansible/group_vars/all/realms.yaml) @ main (5555555)
 
@@ -594,7 +594,7 @@ Not verified: The three values are not validated against the workload VLAN or DN
 </details>
 
 <details>
-<summary>OK: Workload moc-aws OIDC cluster — The moc-aws OIDC cluster entry for bu-ist-demo-workload0 is present.</summary>
+<summary>OK: Workload moc-aws OIDC cluster — The moc-aws OIDC cluster entry for `bu-ist-demo-workload0` is present.</summary>
 
 Source: CCI-MOC/moc-aws · [`main.tf`](https://github.com/CCI-MOC/moc-aws/blob/main/main.tf) @ main (6666666)
 
@@ -609,7 +609,7 @@ Not verified: The block's other attributes are not inspected, and the OIDC provi
 </details>
 
 <details>
-<summary>OK: Workload moc-aws cert-manager policy — The cert-manager policy entry cert_manager_policy_bu_ist_demo_workload0 names bu-ist-demo-workload0 in policy_name or cluster_subdomain.</summary>
+<summary>OK: Workload moc-aws cert-manager policy — The cert-manager policy entry cert_manager_policy_bu_ist_demo_workload0 names `bu-ist-demo-workload0` in policy_name or cluster_subdomain.</summary>
 
 Source: CCI-MOC/moc-aws · [`cert-manager-policies.tf`](https://github.com/CCI-MOC/moc-aws/blob/main/cert-manager-policies.tf) @ main (6666666)
 
@@ -623,7 +623,7 @@ Not verified: The match is textual, so the certificate zone, DNS records and AWS
 </details>
 
 <details>
-<summary>OK: Workload Keycloak OIDC client — The Keycloak OIDC client for bu-ist-demo-workload0 matches cluster_name, openshift_redirect_uri and client_secret_name.</summary>
+<summary>OK: Workload Keycloak OIDC client — The Keycloak OIDC client for `bu-ist-demo-workload0` matches cluster_name, openshift_redirect_uri and client_secret_name.</summary>
 
 Source: CCI-MOC/moc-keycloak · [`main.tf`](https://github.com/CCI-MOC/moc-keycloak/blob/main/main.tf) @ main (4444444)
 
@@ -639,7 +639,7 @@ Not verified: Only those three attributes are compared; the secret is not read a
 </details>
 
 <details>
-<summary>OK: Workload identity provider — mocsso is enabled and the Keycloak OIDC client for bu-ist-demo-workload0 matches cluster_name, openshift_redirect_uri and client_secret_name.</summary>
+<summary>OK: Workload identity provider — mocsso is enabled and the Keycloak OIDC client for `bu-ist-demo-workload0` matches cluster_name, openshift_redirect_uri and client_secret_name.</summary>
 
 Source: CCI-MOC/moc-keycloak · [`main.tf`](https://github.com/CCI-MOC/moc-keycloak/blob/main/main.tf) @ main (4444444)
 

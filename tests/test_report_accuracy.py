@@ -321,6 +321,43 @@ class DescriptionValueTest(unittest.TestCase):
         self.assertNotIn("bu-ist-demo.int.massopen.cloud", check.verifies)
 
 
+class MarkdownMachineNameTest(unittest.TestCase):
+    def test_agent_label_action_uses_bullets_and_documented_classes(self) -> None:
+        report = status_report(FakeGitHubClient())
+        check = next(
+            check
+            for check in report["checks"]
+            if check["id"] == "hub.agent_labels_inputs"
+        )
+        check["state"] = "partial"
+        check["severity"] = "blocking"
+        check["next_action"] = None
+        check["evidence"]["missing_variables"] = {
+            "control-0": ["mac_addr", "resource_class"]
+        }
+        for row in check["evidence"]["agent_label_hosts"]:
+            if row["host"] == "control-0":
+                row["resource_class"] = None
+                row["documented_resource_class"] = "bu-ist-demo-control"
+
+        markdown = render_markdown(report)
+        actions = markdown.split("## Next actions", 1)[1].split("## ", 1)[0]
+
+        self.assertIn("   - `control-0`", actions)
+        self.assertIn(
+            "     - `mac_addr` is missing; this input is required.", actions
+        )
+        self.assertIn(
+            "     - `resource_class` is missing; this input is required. "
+            "Documented value: `bu-ist-demo-control`",
+            actions,
+        )
+        self.assertIn("hardware-and-network-configuration.md)", actions)
+        self.assertNotIn("is not found; this input is required. control-0", actions)
+        self.assertIn("for `bu-ist-demo-infra`", markdown)
+        self.assertNotIn("``control-0``", markdown)
+
+
 class SourceHygieneTest(unittest.TestCase):
     def test_no_replace_in_main_remains_in_source(self) -> None:
         matches = []

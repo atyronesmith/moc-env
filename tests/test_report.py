@@ -242,7 +242,10 @@ class ReportRenderingTest(unittest.TestCase):
         )[1].split("## Not checked", 1)[0]
         for rendered in (text_actions, markdown_actions):
             with self.subTest(renderer=rendered):
-                self.assertIn("values/fixture-env-infra/hcp-config.yaml", rendered)
+                self.assertIn(
+                    "values/fixture-env-infra/hcp-config.yaml",
+                    rendered.replace("`", ""),
+                )
                 self.assertIsNone(pattern.search(rendered))
 
     def test_text_includes_reason_present_and_missing(self) -> None:
@@ -315,7 +318,7 @@ class ReportRenderingTest(unittest.TestCase):
         self.assertIn("<details open>", rendered)
         self.assertIn("| Field | Expected | Observed |", rendered)
         first_by_hand_title = self.report["not_checked"][0]["title"]
-        self.assertIn(f"- **{first_by_hand_title}**", rendered)
+        self.assertIn(f"- **{first_by_hand_title}**", rendered.replace("`", ""))
         self.assertNotIn("- [ ]", rendered)
         self.assertIn("Generate and publish a hub-specific discovery ISO", rendered)
         self.assertNotIn("```mermaid", rendered)
@@ -431,7 +434,10 @@ class ReportRenderingTest(unittest.TestCase):
             self.assertIn("Advisory difference only", rendered)
             self.assertIn("fc430", rendered)
             self.assertIn("h100", rendered)
-            self.assertIn("Advisory documentation difference for gpu-0.resource_class", compact)
+            self.assertIn(
+                "Advisory documentation difference for gpu-0.resource_class",
+                compact.replace("`", ""),
+            )
             self.assertNotIn("Set compute-0 resource_class to", rendered)
             self.assertNotIn("expected h100", compact)
         self.assertIn("RESULT: 1 blocking gap (workload 1) ·", text)

@@ -514,7 +514,7 @@ class KubeVirtWorkloadTest(unittest.TestCase):
             render_text(report.to_dict()),
             render_markdown(report.to_dict()),
         ):
-            self.assertIn(check.reason, " ".join(output.split()))
+            self.assertIn(check.reason, " ".join(output.replace("`", "").split()))
         self.assertIn(
             "Workload KubeVirt infrastructure cluster", render_text(report.to_dict(), details=True)
         )

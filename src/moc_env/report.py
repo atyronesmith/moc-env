@@ -1050,6 +1050,75 @@ def _action_description(check: dict[str, Any], report: dict[str, Any]) -> str:
     return f"{action}{advisory} {_action_evidence(check, report)}"
 
 
+def _agent_label_markdown_action(
+    check: dict[str, Any],
+    report: dict[str, Any],
+) -> tuple[str, list[str]] | None:
+    """Render missing agent-label inputs as host and input bullets."""
+
+    if check.get("id") not in AGENT_LABEL_INPUT_CHECKS:
+        return None
+    evidence = check.get("evidence") or {}
+    missing = evidence.get("missing_variables") or {}
+    if not missing:
+        return None
+    summary = (
+        "Provide the missing inputs in `infra/inventory/00hosts.yaml` for the hosts below. "
+        "`resource_class` must match the value the NodePool selects on."
+    )
+    cluster = check.get("cluster")
+    if check.get("scope") == "workload" and cluster and cluster not in summary:
+        summary = f"{cluster}: {summary}"
+    lines: list[str] = []
+    documented = {
+        row.get("host"): row.get("documented_resource_class")
+        for row in evidence.get("agent_label_hosts") or []
+        if isinstance(row, dict)
+    }
+    documentation_path = evidence.get("resource_class_documentation_path")
+    documentation_url = None
+    if isinstance(documentation_path, str) and documentation_path:
+        source = next(
+            (
+                source
+                for source in (report.get("metadata") or {}).get("sources", [])
+                if source.get("repository") == check.get("repository")
+            ),
+            None,
+        )
+        ref = source.get("sha") if source else check.get("ref", "main")
+        documentation_url = (
+            f"https://github.com/{check['repository']}/blob/{ref}/{documentation_path}"
+        )
+    for host in sorted(missing):
+        lines.append(f"   - `{host}`")
+        for name in sorted(missing[host]):
+            line = f"     - `{name}` is missing; this input is required."
+            if name == "resource_class" and documented.get(host):
+                if documentation_url:
+                    source_note = (
+                        " from "
+                        "[hardware-and-network-configuration.md]"
+                        f"({documentation_url})"
+                    )
+                elif isinstance(documentation_path, str) and documentation_path:
+                    source_note = f" from `{documentation_path}`"
+                else:
+                    source_note = ""
+                line += (
+                    f" Documented value: `{documented[host]}`{source_note}; "
+                    "verify the NodePool selector."
+                )
+            lines.append(line)
+    for item in evidence.get("resource_class_mismatches") or []:
+        lines.append(
+            f"   - Advisory documentation difference for `{item['host']}`.resource_class: inventory has "
+            f"`{item['inventory_resource_class']}`; hardware documentation lists "
+            f"`{item['documented_resource_class']}` (not a blocking requirement or default)."
+        )
+    return summary, lines
+
+
 def _substitute_action(
     action: str, check: dict[str, Any], report: dict[str, Any]
 ) -> str:
@@ -2296,7 +2365,14 @@ def _markdown_next_actions(report: dict[str, Any]) -> list[str]:
             (check.get("id"), check.get("cluster")), number
         )
     for number, check in enumerate(gaps, start=1):
-        action = _action_description(check, report)
+        structured = _agent_label_markdown_action(check, report)
+        if structured is None:
+            action = _action_description(check, report)
+            detail_lines: list[str] = []
+        else:
+            action, detail_lines = structured
+            if check.get("severity") == "advisory":
+                action += " (advisory)"
         repository = check["repository"].removeprefix("CCI-MOC/")
         path_url = _markdown_check_url(report, check)
         path_label = _markdown_inline(check.get("path"))
@@ -2311,6 +2387,7 @@ def _markdown_next_actions(report: dict[str, Any]) -> list[str]:
         if pr_fix:
             suffix += f" · {pr_fix}"
         lines.append(f"{number}. **{repository}** — {path}: {action}{suffix}")
+        lines.extend(detail_lines)
         lines.extend(_suggestion_lines(check, markdown=True))
         guide = _guide(report, check["scope"], check.get("phase", 0))
         if guide:
@@ -2513,7 +2590,62 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines.extend(_markdown_history_lines(report))
     lines.extend(["## Sources", "", *_markdown_sources_table(report), ""])
     lines.extend(_markdown_legend(report))
-    return "\n".join(lines).rstrip() + "\n"
+    markdown = "\n".join(lines).rstrip() + "\n"
+    return _highlight_machine_names(markdown, _machine_names(report))
+
+
+def _machine_names(report: dict[str, Any]) -> list[str]:
+    """Collect host, node, and cluster names that should render as code."""
+
+    names: set[str] = set()
+    environment = report.get("environment") or {}
+    infra_cluster = environment.get("infra_cluster")
+    if isinstance(infra_cluster, str) and infra_cluster:
+        names.add(infra_cluster)
+    for cluster in environment.get("workload_clusters") or ():
+        if isinstance(cluster, str) and cluster:
+            names.add(cluster)
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in {"host", "node_name"} and isinstance(value, str):
+                    if len(value) >= 3:
+                        names.add(value)
+                elif key == "missing_variables" and isinstance(value, dict):
+                    names.update(host for host in value if isinstance(host, str) and host)
+                walk(value)
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                walk(item)
+
+    walk(report)
+    return sorted(names, key=len, reverse=True)
+
+
+_MARKDOWN_NON_PROSE = re.compile(
+    r"(```.*?```|~~~.*?~~~|`[^`\n]*`|\[[^\]]*\]\([^)]*\)|https?://[^\s)]+)",
+    re.DOTALL,
+)
+
+
+def _highlight_machine_names(markdown: str, names: list[str]) -> str:
+    """Wrap machine names in inline code without touching links or code blocks."""
+
+    if not names:
+        return markdown
+    pattern = re.compile(
+        rf"(?<![\w/-])(?:{'|'.join(re.escape(name) for name in names)})(?![\w/-])"
+    )
+
+    def highlight(text: str) -> str:
+        return pattern.sub(lambda match: f"`{match.group(0)}`", text)
+
+    parts = _MARKDOWN_NON_PROSE.split(markdown)
+    for index, part in enumerate(parts):
+        if part and index % 2 == 0:
+            parts[index] = highlight(part)
+    return "".join(parts)
 
 
 def _diff_scopes(report: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
