@@ -1107,35 +1107,36 @@ def _agent_label_markdown_action(
             line = f"     - `{name}` is missing; this input is required."
             if name == "resource_class" and documented.get(host):
                 if documentation_url:
-                    source_note = (
-                        " from "
+                    source_link = (
                         "[hardware-and-network-configuration.md]"
                         f"({documentation_url})"
                     )
                 elif isinstance(documentation_path, str) and documentation_path:
-                    source_note = f" from `{documentation_path}`"
+                    source_link = f"`{documentation_path}`"
                 else:
-                    source_note = ""
+                    source_link = "the hardware documentation"
                 line += (
-                    f" Documented value: `{documented[host]}`{source_note}."
+                    f" Set it to `{documented[host]}` "
+                    f"(documented in {source_link})."
                 )
             elif name == "mac_addr" and documented_macs.get(host):
                 if mac_documentation_url:
-                    mac_source_note = (
-                        f" from [{mac_documentation_path}]({mac_documentation_url})"
+                    mac_source_link = (
+                        f"[{mac_documentation_path}]({mac_documentation_url})"
                     )
                 elif isinstance(mac_documentation_path, str) and mac_documentation_path:
-                    mac_source_note = f" from `{mac_documentation_path}`"
+                    mac_source_link = f"`{mac_documentation_path}`"
                 else:
-                    mac_source_note = ""
+                    mac_source_link = "the hub-image variables"
                 if redact:
                     line += (
-                        f" A MAC address is documented{mac_source_note}; "
+                        f" Use the MAC documented in {mac_source_link}; "
                         "confirm it is the NIC the agent boots from."
                     )
                 else:
                     line += (
-                        f" Documented value: `{documented_macs[host]}`{mac_source_note}; "
+                        f" Set it to `{documented_macs[host]}` "
+                        f"(documented in {mac_source_link}); "
                         "confirm it is the NIC the agent boots from."
                     )
             lines.append(line)

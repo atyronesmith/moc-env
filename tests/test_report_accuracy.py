@@ -349,7 +349,8 @@ class MarkdownMachineNameTest(unittest.TestCase):
         )
         self.assertIn(
             "     - `resource_class` is missing; this input is required. "
-            "Documented value: `bu-ist-demo-control`",
+            "Set it to `bu-ist-demo-control` "
+            "(documented in [hardware-and-network-configuration.md]",
             actions,
         )
         self.assertIn("hardware-and-network-configuration.md)", actions)

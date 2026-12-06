@@ -93,17 +93,17 @@ class HubAgentLabelsTest(unittest.TestCase):
         )
         markdown = render_markdown(report.to_dict())
         self.assertIn(
-            "Documented value: `aa:bb:cc:dd:ee:ff` from "
+            "Set it to `aa:bb:cc:dd:ee:ff` (documented in "
             "[hub-images/group_vars/bu-ist-demo-infra/vars.yml]",
             markdown,
         )
-        self.assertIn("Documented value: `bu-ist-demo-control`", markdown)
+        self.assertIn("Set it to `bu-ist-demo-control`", markdown)
         self.assertNotIn("verify the NodePool selector", markdown)
 
         redacted = render_markdown(report.to_dict(), redact=True)
         self.assertNotIn("aa:bb:cc:dd:ee:ff", redacted)
         self.assertIn(
-            "A MAC address is documented from "
+            "Use the MAC documented in "
             "[hub-images/group_vars/bu-ist-demo-infra/vars.yml]",
             redacted,
         )
