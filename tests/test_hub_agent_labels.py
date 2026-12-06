@@ -31,6 +31,15 @@ class HubWithoutAgentInputsClient(FakeGitHubClient):
         return text
 
 
+HUB_IMAGE_VARS = (
+    '\nmaster1_hostname: "moc-r4pac10u31-s1a"\n'
+    'master1_mac: "aa:bb:cc:dd:ee:ff"\n'
+    'workers:\n'
+    '  - hostname: "moc-r4pac10u31-s1b"\n'
+    '    mac: "11:22:33:44:55:66"\n'
+)
+
+
 class HubMacFromImageVarsClient(HubWithoutAgentInputsClient):
     """The missing control MAC is documented in the hub-image variables."""
 
@@ -40,14 +49,33 @@ class HubMacFromImageVarsClient(HubWithoutAgentInputsClient):
             repository == "CCI-MOC/oac-infra"
             and path == "hub-images/group_vars/bu-ist-demo-infra/vars.yml"
         ):
-            return (
-                text
-                + '\nmaster1_hostname: "moc-r4pac10u31-s1a"\n'
-                + 'master1_mac: "aa:bb:cc:dd:ee:ff"\n'
-                + 'workers:\n'
-                + '  - hostname: "moc-r4pac10u31-s1b"\n'
-                + '    mac: "11:22:33:44:55:66"\n'
+            return text + HUB_IMAGE_VARS
+        return text
+
+
+class WorkloadMacFromImageVarsClient(FakeGitHubClient):
+    """The workload's compute MAC is documented in the hub-image variables."""
+
+    def get_file(self, repository: str, path: str, ref: str = "main") -> str:
+        text = super().get_file(repository, path, ref)
+        if repository == "CCI-MOC/oac-infra" and path == "infra/inventory/00hosts.yaml":
+            return text.replace(
+                """                compute-0:
+                  node_name: MOC-R4PAC10U31-S1B
+                  bm_management: ipmi
+                  mac_addr: 00:11:22:33:44:55
+                  resource_class: bu-ist-demo-worker
+""",
+                """                compute-0:
+                  node_name: MOC-R4PAC10U31-S1B
+                  bm_management: ipmi
+""",
             )
+        if (
+            repository == "CCI-MOC/oac-infra"
+            and path == "hub-images/group_vars/bu-ist-demo-infra/vars.yml"
+        ):
+            return text + HUB_IMAGE_VARS
         return text
 
 
@@ -66,22 +94,25 @@ class HubAgentLabelsTest(unittest.TestCase):
         self.assertEqual(hub.phase, 3)
         self.assertIsNone(hub.next_action)
 
-    def test_missing_hub_inputs_fail(self) -> None:
+    def test_missing_hub_inputs_are_advisory(self) -> None:
         report = StatusChecker(HubWithoutAgentInputsClient()).run(
             Environment(name="bu-ist-demo", issue_number=666)
         )
         hub = check(report, "hub.agent_labels_inputs")
-        self.assertIn(hub.state, {"missing", "partial"})
-        self.assertEqual(hub.severity, "blocking")
+        self.assertEqual(hub.state, "partial")
+        self.assertEqual(hub.severity, "advisory")
         self.assertEqual(hub.phase, 3)
-        self.assertIn("mac_addr", hub.next_action or "")
+        self.assertIn("Confirm control-0 is part of the hub image", hub.next_action or "")
+        self.assertIn("Hub-image variables do not name control-0", hub.reason)
 
-    def test_missing_hub_mac_uses_hub_image_variables(self) -> None:
+    def test_hub_mac_from_image_variables_passes(self) -> None:
         report = StatusChecker(HubMacFromImageVarsClient()).run(
             Environment(name="bu-ist-demo", issue_number=666)
         )
         hub = check(report, "hub.agent_labels_inputs")
-        self.assertEqual(hub.state, "partial")
+        self.assertEqual(hub.state, "declared_in_main")
+        self.assertEqual(hub.severity, "info")
+        self.assertIsNone(hub.next_action)
         row = next(
             row for row in hub.evidence["agent_label_hosts"]
             if row["host"] == "control-0"
@@ -91,17 +122,26 @@ class HubAgentLabelsTest(unittest.TestCase):
             hub.evidence["mac_documentation_path"],
             "hub-images/group_vars/bu-ist-demo-infra/vars.yml",
         )
+        self.assertIn("hub-image agent-config", hub.reason)
+
+    def test_workload_missing_inputs_use_hub_image_mac(self) -> None:
+        report = StatusChecker(WorkloadMacFromImageVarsClient()).run(
+            Environment(name="bu-ist-demo", issue_number=666)
+        )
+        workload = check(report, "workload.agent_labels_inputs")
+        self.assertEqual(workload.state, "partial")
+        self.assertEqual(workload.severity, "blocking")
         markdown = render_markdown(report.to_dict())
         self.assertIn(
-            "Set it to `aa:bb:cc:dd:ee:ff` (documented in "
+            "Set it to `11:22:33:44:55:66` (documented in "
             "[hub-images/group_vars/bu-ist-demo-infra/vars.yml]",
             markdown,
         )
-        self.assertIn("Set it to `bu-ist-demo-control`", markdown)
+        self.assertIn("Set it to `bu-ist-demo-worker`", markdown)
         self.assertNotIn("verify the NodePool selector", markdown)
 
         redacted = render_markdown(report.to_dict(), redact=True)
-        self.assertNotIn("aa:bb:cc:dd:ee:ff", redacted)
+        self.assertNotIn("11:22:33:44:55:66", redacted)
         self.assertIn(
             "Use the MAC documented in "
             "[hub-images/group_vars/bu-ist-demo-infra/vars.yml]",

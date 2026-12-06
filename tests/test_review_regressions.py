@@ -83,12 +83,14 @@ class ReviewRegressionTest(unittest.TestCase):
         self.assertEqual(client.refs, {"CCI-MOC/oac-apps": "pull/246/head"})
         self.assertFalse(any(ref in {"pull/31/head", "pull/66/head"} for _, ref in client.source_snapshots))
         self.assertTrue(_phase_cell([c for c in checks.values() if c["scope"] == "workload" and c.get("phase") == 6]).startswith("FAIL"))
-        self.assertTrue(_phase_cell([c for c in checks.values() if c["scope"] == "hub" and c.get("phase") == 3]).startswith("FAIL"))
+        # Hub nodes come from the hub-image agent-config; missing inventory
+        # values there are advisory rather than a blocking update-agents gap.
+        self.assertTrue(_phase_cell([c for c in checks.values() if c["scope"] == "hub" and c.get("phase") == 3]).startswith("WARNING"))
         for renderer in (render_text, render_markdown):
             output = renderer(report)
             actions = output.split("NEXT", 1)[1].split("NOT CHECKED", 1)[0] if renderer is render_text else output.split("## Next actions", 1)[1].split("##", 1)[0]
-            # The hub has its own agent-inputs gap, so the workload action is
-            # not a fixed number. Pick the oac-infra action for this workload.
+            # The hub has its own agent-inputs advisory, so the workload action
+            # is not a fixed number. Pick the oac-infra action for this workload.
             agent_action = next(
                 block
                 for block in re.split(r"(?m)^(?=\s*\d+\. )", actions)

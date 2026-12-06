@@ -1366,6 +1366,7 @@ class StatusChecker:
                     observation.update_agents_present,
                     observation.hardware_resource_classes,
                     observation.hub_variables,
+                    environment,
                 )
             )
 
@@ -1676,6 +1677,7 @@ class StatusChecker:
         update_agents_present: SourceValue,
         hardware_resource_classes: SourceValue,
         hub_variables: HubVariablesObservation,
+        environment: Environment,
     ) -> CheckResult:
         """Check host inputs consumed by infra/update-agents.yaml."""
 
@@ -1734,6 +1736,15 @@ class StatusChecker:
             for host, variables in missing_by_host.items()
             if variables
         }
+        is_hub = cluster == environment.infra_cluster
+        documented_macs_by_host = {
+            row["host"]: row["documented_mac_addr"] for row in checked_rows
+        }
+        unconfirmed_hub_hosts = sorted(
+            host
+            for host in missing_by_host
+            if not documented_macs_by_host.get(host)
+        )
 
         if not update_agents_present.value:
             state = "missing"
@@ -1748,6 +1759,28 @@ class StatusChecker:
             reason = (
                 "All hosts use bm_management openstack, so update-agents.yaml "
                 "does not require mac_addr or resource_class for them."
+            )
+        elif is_hub and missing_by_host and not unconfirmed_hub_hosts:
+            state = "declared_in_main"
+            reason = (
+                f"Hub hosts are provisioned from {hub_variables.values.path} "
+                "through the hub-image agent-config, and "
+                "infra/update-agents.yaml is the workload-agent path. "
+                "mac_addr and resource_class are not required in "
+                "infra/inventory/00hosts.yaml for these hosts."
+            )
+            missing_by_host = {}
+        elif is_hub and missing_by_host:
+            state = "partial"
+            missing_by_host = {
+                host: missing_by_host[host] for host in unconfirmed_hub_hosts
+            }
+            reason = (
+                "Hub-image variables do not name "
+                + ", ".join(unconfirmed_hub_hosts)
+                + ", so this tool cannot confirm those hosts are part of the "
+                "hub image. The hub image, not infra/update-agents.yaml, "
+                "normally supplies mac_addr and resource_class."
             )
         elif missing_by_host:
             state = "partial"
@@ -1781,19 +1814,27 @@ class StatusChecker:
                 )
                 or "mac_addr, resource_class"
             )
-            next_action += (
-                f" For hosts {affected_hosts}, provide {missing_variables}. "
-                "resource_class must match the value the NodePool selects on."
-            )
-            for row in checked_rows:
-                if (
-                    row["resource_class"] is None
-                    and row["documented_resource_class"] is not None
-                ):
-                    next_action += (
-                        f" Set {row['host']} resource_class to "
-                        f"`{row['documented_resource_class']}`."
-                    )
+            if is_hub:
+                next_action = (
+                    f"Confirm {affected_hosts} is part of the hub image in "
+                    f"{hub_variables.values.path}; if it will join through "
+                    f"infra/update-agents.yaml instead, add {missing_variables} "
+                    "to infra/inventory/00hosts.yaml."
+                )
+            else:
+                next_action += (
+                    f" For hosts {affected_hosts}, provide {missing_variables}. "
+                    "resource_class must match the value the NodePool selects on."
+                )
+                for row in checked_rows:
+                    if (
+                        row["resource_class"] is None
+                        and row["documented_resource_class"] is not None
+                    ):
+                        next_action += (
+                            f" Set {row['host']} resource_class to "
+                            f"`{row['documented_resource_class']}`."
+                        )
         elif resource_class_mismatches:
             mismatch = resource_class_mismatches[0]
             next_action = (
@@ -1825,10 +1866,14 @@ class StatusChecker:
             ref="main",
             state=state,
             severity=(
-                "advisory"
+                "blocking"
+                if state == "missing"
+                else "advisory"
                 if resource_class_mismatches and state == "declared_in_main"
                 else "info"
                 if state == "declared_in_main"
+                else "advisory"
+                if is_hub
                 else "blocking"
             ),
             expected=["mac_addr", "resource_class"],
