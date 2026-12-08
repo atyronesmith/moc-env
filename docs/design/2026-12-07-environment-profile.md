@@ -276,7 +276,7 @@ spec:
 
   workloads:
     - name: workload0
-      profile: gpu-hosted
+      profile: hosted-baseline
       release:
         channel: stable-4.22
         image: quay.io/openshift-release-dev/ocp-release:4.22.14-multi
@@ -361,16 +361,22 @@ to build IAM role ARNs for charts such as cert-manager and external-secrets.
 authored layers to three distinct generated paths; it never merges hub-only
 values into the shared path.
 
-`hub.profile` and `workloads[].profile` name chart and default bundles in the
-catalog: `production-hub` supplies the fixed hub chart set, and `gpu-hosted`
-supplies the baseline plus GPU-oriented workload charts. A profile is the
+`hub.profile` and `workloads[].profile` name chart and default sets in the
+catalog: `production-hub` supplies the fixed hub chart set, and
+`hosted-baseline` supplies the charts every workload gets. A profile is the
 smallest way to make the chart set complete. It lives in the pinned catalog,
 not in the environment file, so changing the profile definition is a catalog
 release rather than a per-environment edit.
 
-V1 profiles are fixed, validated bundles, not arbitrary chart lists.
+V1 profiles are fixed, validated chart sets, not arbitrary chart lists.
 `production-hub` must match the `hub-components` list exactly, and
-`gpu-hosted` must match the baseline plus GPU bundle. A profile that does not
+`hosted-baseline` must match the `all-managed-clusters` list exactly. A
+workload profile contains only baseline charts: the charts that every
+workload gets and that no feature bundle selects. It never contains a bundle.
+A workload's chart set is computed, not authored twice: the charts of its
+baseline profile, plus the charts of the bundle for each entry in `features`.
+The compiler derives the chart set, the placement labels, and the
+per-cluster value-file paths from that computed set. A profile that does not
 match its generator is rejected; supporting a different membership requires a
 catalog template change.
 
@@ -453,7 +459,7 @@ The ApplicationSet generates an Application for every bundle entry. A chart
 disabled by its values still has an Application name; selection and rendering
 are different questions.
 
-The profile emits the placement labels the ApplicationSets consume:
+`features` emits the placement labels the ApplicationSets consume:
 
 ```yaml
 clusterLabels:
@@ -476,8 +482,10 @@ compliance marker, GPUs come from the `gpu` feature. On a compliant hub, the
 `compliance-gpu` selects only `nfd-operator` and `nvidia-gpu-operator`, emits
 no placement label, and makes compile write
 `values/<hub>/<cluster>/nvidia-gpu-operator.yaml`, which is what
-`compliance-gpu-clusters` selects on. `compliance-gpu` is rejected on a hub
-without the compliance marker, and a workload that lists both `gpu` and
+`compliance-gpu-clusters` selects on. `compliance-gpu` never emits
+`massopen.cloud/feature-gpu`, and the compiler never substitutes one GPU
+feature for the other. `compliance-gpu` is rejected on a hub without the
+compliance marker, and a workload that lists both `gpu` and
 `compliance-gpu` is rejected. Both ApplicationSets would otherwise generate
 the same Application names.
 
@@ -1189,7 +1197,8 @@ validation includes:
 - GPU placement is exclusive: `gpu` is rejected on a hub with the compliance
   marker, `compliance-gpu` is rejected on a hub without it, and a workload
   that lists both is rejected.
-- Every profile's membership matches its generator's bundle; authored
+- Every profile's membership matches its generator's chart list, and a
+  workload profile that contains a bundle is rejected; authored
   `massopen.cloud/feature-*` labels are rejected only when they use a
   placement-selector key that the compiler emits from `features`. Other
   `massopen.cloud/feature-*` keys are allowed.
@@ -1372,15 +1381,21 @@ rendering.
       compliance marker.
     - Assert validation rejects a workload that lists both `gpu` and
       `compliance-gpu`.
-    - On a compliant hub with `compliance-gpu`, assert exactly one Application
-      named `<cluster>-nvidia-gpu-operator` is generated, and that it comes
-      from `compliance-gpu-clusters`.
+    - On a compliant hub with `compliance-gpu`, assert the workload uses
+      `profile: hosted-baseline` and compiles, that exactly one Application
+      named `<cluster>-nvidia-gpu-operator` is generated and comes from
+      `compliance-gpu-clusters`, and that no `massopen.cloud/feature-gpu`
+      label is emitted.
     - Remove `config/compliance/hub.yaml`; assert neither `compliance-clusters`
       nor `compliance-gpu-clusters` generates compliance Applications, and that
       deployed compliance resources remain in place.
 18. Profile selection:
     - Use a profile whose chart membership differs from its generator; assert
       validation rejects it.
+    - A workload profile that contains a bundle chart is rejected.
+    - Use `profile: hosted-baseline` with `features: [gpu]` on a hub without
+      the compliance marker; assert it compiles and the rendered Application
+      set equals the baseline list plus the `gpu` bundle.
     - Put a key that `features` emits, such as
       `massopen.cloud/feature-gpu`, under authored `labels`; assert rejection.
     - Compile the published production example unchanged; assert it passes.
