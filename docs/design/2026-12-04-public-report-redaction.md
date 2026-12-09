@@ -46,6 +46,13 @@ That approach was rejected for four reasons.
   collects values of known sensitive keys such as `node_name`;
 - `find_identifiers`, shared by the scrubber and the publish gate.
 
+Verify-live reports embed hardware node names inside display strings and, in
+JSON, the snapshot manifest with the capturing user and API URL, so
+`verify_live` attaches a `sensitive` records carrier to the report dict under
+the collector's recognized keys (`node_name`, `bmc_hostname`, `capture_user`,
+`api_host`). Renderers skip the carrier; it exists so `--redact` covers the
+identifiers the rows and manifest actually contain.
+
 Redaction runs over the final rendered text rather than over individual
 fields. Chart-values reports include free-text notes that mention addresses,
 and URLs embed address literals, so a field-level filter would miss them.

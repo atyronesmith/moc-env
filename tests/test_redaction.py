@@ -331,6 +331,89 @@ class RedactionCliTest(unittest.TestCase):
         self.assertIn("Redacted for publication", path.read_text(encoding="utf-8"))
 
 
+class VerifyLiveRedactionTest(unittest.TestCase):
+    """The verify-live report must redact what its rows and manifest embed."""
+
+    def setUp(self) -> None:
+        self.cache = tempfile.TemporaryDirectory()
+        self.addCleanup(self.cache.cleanup)
+        self.output_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.output_directory.cleanup)
+        self.environment = patch.dict(
+            os.environ,
+            {
+                "MOC_ENV_CACHE_DIR": self.cache.name,
+                "MOC_ENV_REDACTION_KEY": KEY_HEX,
+            },
+        )
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    def run_verify(self, *extra: str) -> tuple[int, str]:
+        fixtures = Path(__file__).parent / "fixtures/live"
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        arguments = [
+            "verify-live",
+            "test-env",
+            "--workload",
+            "workload0",
+            "--snapshot",
+            str(fixtures / "workload0"),
+            "--repository-root",
+            str(fixtures / "repos"),
+            *extra,
+        ]
+        with (
+            patch.object(cli, "_resolve_github_token", side_effect=AssertionError("no credentials")),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+            patch.dict(os.environ, {"PATH": ""}),
+        ):
+            exit_code = cli.main(arguments)
+        return exit_code, stdout.getvalue()
+
+    def test_redacted_verify_live_report_hides_node_names_user_and_api_host(self) -> None:
+        path = Path(self.output_directory.name) / "verify.md"
+        # The fixture report contains drift, so the command exits 1 on success.
+        exit_code, _stdout = self.run_verify(
+            "--redact", "--format", "markdown", "--output", str(path)
+        )
+        self.assertEqual(exit_code, 1)
+
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("Redacted for publication", text)
+        for raw in (
+            "NODE-A01",
+            "node-a01",
+            "fixture-reader",
+            "api.fixture.invalid",
+        ):
+            self.assertNotIn(raw, text)
+        self.assertEqual(find_identifiers(text), [])
+        # Role-and-ordinal host names and cluster names stay visible by design.
+        self.assertIn("test-env-workload0-gpu-6", text)
+
+    def test_redacted_verify_live_json_hides_manifest_identity(self) -> None:
+        path = Path(self.output_directory.name) / "verify.json"
+        exit_code, _stdout = self.run_verify(
+            "--redact", "--format", "json", "--output", str(path)
+        )
+        self.assertEqual(exit_code, 1)
+
+        text = path.read_text(encoding="utf-8")
+        data = json.loads(text)
+        self.assertEqual(data["redaction"]["mode"], "keyed-pseudonyms")
+        for raw in (
+            "NODE-A01",
+            "node-a01",
+            "fixture-reader",
+            "api.fixture.invalid",
+        ):
+            self.assertNotIn(raw, text)
+        self.assertEqual(find_identifiers(text), [])
+
+
 class CheckRedactionToolTest(unittest.TestCase):
     def run_tool(self, *paths: str) -> subprocess.CompletedProcess[str]:        return subprocess.run(
             [sys.executable, str(ROOT / "tools" / "check_redaction.py"), *paths],

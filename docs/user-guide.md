@@ -1142,7 +1142,9 @@ moc-env status oac-prod --format markdown --redact \
 Redaction replaces IPv4 and IPv6 addresses, MAC addresses, hardware node names,
 and personal identifiers with stable keyed tokens such as `ip:4a1b9c2d3e`.
 Repository names, paths, chart names, commit SHAs, environment names, and
-role-and-ordinal host names such as `control-0` stay visible. The result is
+role-and-ordinal host names such as `control-0` stay visible. Live
+verification reports also redact live node names, the capturing user recorded
+in the snapshot manifest, and the cluster API hostname. The result is
 useful for review and diffing, but exact identifiers require running the
 command yourself without `--redact`.
 

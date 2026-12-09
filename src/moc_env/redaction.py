@@ -28,7 +28,9 @@ TOKEN_HEX_CHARS = 10
 
 # Report data keys whose string values carry hardware identity. Host names that
 # encode a role and ordinal (control-0, gpu-2) are deliberately absent so the
-# published report keeps its structure.
+# published report keeps its structure. ``capture_user`` and ``api_host`` name
+# the identity that took a live snapshot and the cluster API hostname; only the
+# verify-live report's sensitive-terms carrier uses those keys.
 SENSITIVE_KEYS = frozenset(
     {
         "node_name",
@@ -36,6 +38,8 @@ SENSITIVE_KEYS = frozenset(
         "serial_number",
         "hardware_serial",
         "bmc_hostname",
+        "capture_user",
+        "api_host",
     }
 )
 
