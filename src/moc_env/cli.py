@@ -825,9 +825,24 @@ def _status_handler(
         return exit_code
     if report.rate_limited:
         return 2
-    if args.fail_on == "blocking" and any(check.severity == "blocking" for check in report.checks):
+    return _fail_on_exit(report, args.fail_on)
+
+
+def _fail_on_exit(report: Any, fail_on: str) -> int:
+    """Return the ``--fail-on`` exit code, ignoring deferred checks.
+
+    Deferred checks are excluded from the report state and severity counts, so
+    they must not turn a "no gaps" run into exit 1.
+    """
+
+    active = [check for check in report.checks if not check.deferred]
+    if fail_on == "blocking" and any(
+        check.severity == "blocking" for check in active
+    ):
         return 1
-    if args.fail_on == "advisory" and any(check.severity in {"blocking", "advisory"} for check in report.checks):
+    if fail_on == "advisory" and any(
+        check.severity in {"blocking", "advisory"} for check in active
+    ):
         return 1
     return 0
 

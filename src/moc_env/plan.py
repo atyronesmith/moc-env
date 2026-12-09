@@ -187,7 +187,8 @@ def render_change_plan_text(plan: ChangePlan) -> str:
 
 
 def render_change_plan_json(plan: ChangePlan) -> str:
-    return json.dumps(plan.to_dict(), indent=2, sort_keys=True) + "\n"
+    # YAML date scalars load as datetime.date, which json cannot encode.
+    return json.dumps(plan.to_dict(), indent=2, sort_keys=True, default=str) + "\n"
 
 
 def _markdown_value(value: Any) -> str:

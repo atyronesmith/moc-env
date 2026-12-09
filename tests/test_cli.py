@@ -458,6 +458,20 @@ class CliDispatchTest(unittest.TestCase):
         )
         self.assertEqual(exit_code, 0)
 
+    def test_fail_on_ignores_deferred_checks(self) -> None:
+        from types import SimpleNamespace
+
+        deferred = SimpleNamespace(
+            checks=[SimpleNamespace(severity="blocking", deferred=True)]
+        )
+        self.assertEqual(cli._fail_on_exit(deferred, "blocking"), 0)
+        self.assertEqual(cli._fail_on_exit(deferred, "advisory"), 0)
+
+        active = SimpleNamespace(
+            checks=[SimpleNamespace(severity="blocking", deferred=False)]
+        )
+        self.assertEqual(cli._fail_on_exit(active, "blocking"), 1)
+
     def test_status_without_environment_prints_fleet_view(self) -> None:
         exit_code, stdout, stderr = self.run_cli(["status"])
 

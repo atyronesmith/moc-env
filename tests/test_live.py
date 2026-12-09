@@ -219,6 +219,12 @@ class VerifyLiveTest(unittest.TestCase):
         self.change_manifest(lambda data: data["resources"].pop("pods"))
         self.assertEqual(self.row("Health", "pods")["verdict"], "unverifiable")
 
+    def test_null_list_metadata_is_not_a_crash(self) -> None:
+        self.change_resource("pods", lambda data: data.update(metadata=None))
+        items, error = Snapshot(self.snapshot).read("pods")
+        self.assertEqual(error, "")
+        self.assertEqual(len(items), 2)
+
     def test_unread_template_kind_is_not_evidence_of_chart_absence(self):
         shutil.copytree(FIXTURES / "workload1", self.snapshot, dirs_exist_ok=True)
         self.change_manifest(lambda data: data["resources"].pop("operatorgroups.operators.coreos.com"))

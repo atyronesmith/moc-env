@@ -243,8 +243,9 @@ records its `HEAD`, branch, and dirty state. `--ref REPO=REF` reads another
 commit. A repository cannot be named in both `--local` and `--ref`.
 
 Formats: text, JSON, Markdown, except `page` (Markdown only). Exit `0` on
-success, `2` on invalid cluster selection, unreadable declarations, or output
-failure.
+success, `1` when the inventory records errors or an unrecognized
+ApplicationSet, and `2` on invalid cluster selection, unreadable declarations,
+or output failure.
 
 ## Live cluster verification
 

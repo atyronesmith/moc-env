@@ -255,7 +255,16 @@ class GitHubClient:
                 ) from exc
             remaining = exc.headers.get("X-RateLimit-Remaining")
             if exc.code in (403, 429) and remaining == "0":
-                reset = int(exc.headers.get("X-RateLimit-Reset", "0"))
+                reset_header = exc.headers.get("X-RateLimit-Reset")
+                try:
+                    reset = int(reset_header) if reset_header is not None else None
+                except (TypeError, ValueError):
+                    reset = None
+                if reset is None:
+                    raise RateLimitError(
+                        "GitHub API rate limit exhausted. "
+                        "Set GITHUB_TOKEN or run gh auth login."
+                    ) from exc
                 reset_at = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(reset))
                 raise RateLimitError(
                     f"GitHub API rate limit exhausted; resets around {reset_at}. "

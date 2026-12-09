@@ -89,8 +89,18 @@ class Snapshot:
             raise ValueError("snapshot file escapes its directory")
         try:
             data = json.loads(path.read_text())
+            if not isinstance(data, dict):
+                raise ValueError("snapshot file must be a JSON object")
             items = data["items"]
-            if not isinstance(items, list) or not all(isinstance(item, dict) for item in items) or data.get("metadata", {}).get("continue"):
+            metadata = data.get("metadata")
+            continued = isinstance(metadata, dict) and bool(
+                metadata.get("continue")
+            )
+            if (
+                not isinstance(items, list)
+                or not all(isinstance(item, dict) for item in items)
+                or continued
+            ):
                 raise ValueError("not a complete resource list")
             result: tuple[list[dict[str, Any]] | None, str] = items, ""
         except (OSError, ValueError, KeyError, TypeError):

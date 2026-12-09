@@ -6,17 +6,19 @@ import io
 import json
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 from moc_env.compare import compare_infra
 from moc_env.export import build_infra_export
-from moc_env.model import Environment
+from moc_env.model import ChangePlan, Environment, PlannedChange
 from moc_env.observed import read_apps_observation, read_infra_observation
 from moc_env import cli
 from moc_env.plan import (
     ChangePlanError,
     build_infra_change_plan,
+    render_change_plan_json,
     render_change_plan_markdown,
     render_change_plan_text,
 )
@@ -160,6 +162,26 @@ class InfraChangePlanTest(unittest.TestCase):
         self.assertEqual(data["summary"]["operation_counts"], {"update": 1})
         self.assertEqual(data["summary"]["repository_counts"], {"CCI-MOC/oac-infra": 1})
         self.assertEqual(data["changes"][0]["depends_on"], [])
+
+    def test_plan_json_renders_date_scalars(self) -> None:
+        change = PlannedChange(
+            repository="CCI-MOC/oac-infra",
+            base_ref="main",
+            branch="moc-env/bu-ist-demo-infra-oac-infra",
+            path="infra/inventory/00hosts.yaml",
+            field="spec.inventory.clusters.bu-ist-demo-infra",
+            operation="update",
+            desired=date(2026, 12, 9),
+            current=None,
+            reason="test",
+        )
+        plan = ChangePlan(
+            environment=self.environment, kind="Infra", changes=[change]
+        )
+
+        data = json.loads(render_change_plan_json(plan))
+
+        self.assertEqual(data["changes"][0]["desired"], "2026-12-09")
 
     def test_text_renderer_includes_branch_path_and_operation(self) -> None:
         document = copy.deepcopy(self.document)

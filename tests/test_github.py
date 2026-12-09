@@ -75,6 +75,28 @@ class GitHubClientTest(unittest.TestCase):
         self.assertIn("resets around", message)
         self.assertIn("Set GITHUB_TOKEN or run gh auth login.", message)
 
+    def test_malformed_rate_limit_reset_raises_rate_limit_error(self) -> None:
+        headers = Message()
+        headers["X-RateLimit-Remaining"] = "0"
+        headers["X-RateLimit-Reset"] = "not-a-timestamp"
+        error = HTTPError(
+            "https://api.github.com/example",
+            429,
+            "rate limited",
+            headers,
+            io.BytesIO(b"{}"),
+        )
+        client = GitHubClient()
+
+        with patch("moc_env.github.urlopen", side_effect=error):
+            with self.assertRaises(RateLimitError) as raised:
+                client.get_json("/example")
+
+        message = str(raised.exception)
+        self.assertIn("rate limit exhausted", message)
+        self.assertNotIn("resets around", message)
+        self.assertIn("Set GITHUB_TOKEN or run gh auth login.", message)
+
     @staticmethod
     def _response(body: dict, etag: str | None = None, link: str | None = None):
         headers = Message()

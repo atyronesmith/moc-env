@@ -6,13 +6,20 @@ import io
 import json
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 import yaml
 
 from moc_env import cli
-from moc_env.compare import compare_infra, compare_workload
+from moc_env.compare import (
+    ComparisonCheck,
+    ComparisonReport,
+    compare_infra,
+    compare_workload,
+    render_comparison_json,
+)
 from moc_env.export import build_infra_export, build_workload_export
 from moc_env.model import Environment
 from moc_env.observed import read_apps_observation, read_infra_observation
@@ -27,6 +34,25 @@ class CompareInfraTest(unittest.TestCase):
         self.observation = read_infra_observation(self.client, self.environment)
         self.apps = read_apps_observation(self.client, self.environment)
         self.document = build_infra_export(self.environment, self.observation)
+
+    def test_comparison_json_renders_date_scalars(self) -> None:
+        report = ComparisonReport(
+            environment=self.environment,
+            checks=[
+                ComparisonCheck(
+                    category="Metadata",
+                    field="metadata.date.value",
+                    desired=date(2026, 12, 9),
+                    current="2026-12-08",
+                    state="value_mismatch",
+                    reason="test",
+                )
+            ],
+        )
+
+        data = json.loads(render_comparison_json(report))
+
+        self.assertEqual(data["checks"][0]["desired"], "2026-12-09")
 
     def test_exported_current_state_matches_main(self) -> None:
         report = compare_infra(

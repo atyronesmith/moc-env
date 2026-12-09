@@ -1042,7 +1042,8 @@ def render_comparison_text(report: ComparisonReport) -> str:
 
 
 def render_comparison_json(report: ComparisonReport) -> str:
-    return json.dumps(report.to_dict(), indent=2, sort_keys=True) + "\n"
+    # YAML date scalars load as datetime.date, which json cannot encode.
+    return json.dumps(report.to_dict(), indent=2, sort_keys=True, default=str) + "\n"
 
 
 def _markdown_value(value: Any) -> str:
