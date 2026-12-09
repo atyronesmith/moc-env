@@ -705,6 +705,38 @@ locals {{
         self.assertEqual(check["severity"], "blocking")
         self.assertIn("other-workload", check["reason"])
 
+    def test_duplicate_ip_on_same_named_workload_of_another_hub(self) -> None:
+        class SameNameOtherHubClient(CrossRepoFakeGitHubClient):
+            def get_tree(self, repository: str, ref: str = "main"):
+                tree = super().get_tree(repository, ref)
+                if repository == "CCI-MOC/oac-apps":
+                    # Same workload name as bu-ist-demo-workload0, hosted by a
+                    # different hub.
+                    path = "hosted-clusters/other-infra/bu-ist-demo-workload0/values.yaml"
+                    tree[path] = {"path": path}
+                return tree
+
+            def get_file(self, repository: str, path: str, ref: str = "main") -> str:
+                if (
+                    repository == "CCI-MOC/oac-apps"
+                    and path == "hosted-clusters/other-infra/bu-ist-demo-workload0/values.yaml"
+                ):
+                    return """
+services:
+  APIServer:
+    ipAddress: 10.20.26.10
+"""
+                return super().get_file(repository, path, ref)
+
+        check = self.check(
+            self.report(SameNameOtherHubClient()), "workload.address_uniqueness"
+        )
+        self.assertEqual(check["state"], "value_mismatch")
+        self.assertEqual(check["severity"], "blocking")
+        # The other user of the address is named with its hub, so a same-named
+        # workload on another hub cannot hide behind the shared name.
+        self.assertIn("other-infra/bu-ist-demo-workload0", check["reason"])
+
     def test_unreadable_repository_is_unknown(self) -> None:
         check = self.check(
             self.report(UnavailableEverpureClient()), "hub.pure_storage_realm"

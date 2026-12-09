@@ -1883,10 +1883,13 @@ def _workload_value_checks(
         if identity:
             results.append(identity)
 
-    # Address uniqueness across all workload values files.
+    # Address uniqueness across all workload values files. Cluster identity is
+    # hub-qualified because the values span every hub and two hubs may host
+    # same-named workload clusters.
     usage: dict[str, list[tuple[str, str]]] = {}
     for path, values in all_values.items():
-        cluster = path.split("/")[2]
+        parts = path.split("/")
+        cluster = f"{parts[1]}/{parts[2]}"
         fields = {
             "services.APIServer.ipAddress": _nested(values, ("services", "APIServer", "ipAddress")),
             "ingress.poolAddress": _nested(values, ("ingress", "poolAddress")),
@@ -1898,14 +1901,18 @@ def _workload_value_checks(
                 usage.setdefault(str(address), []).append((cluster, field))
     duplicates = {}
     current = environment.workload_clusters or ()
+    current_qualified = {
+        f"{environment.infra_cluster}/{workload}" for workload in current
+    }
     for address, uses in usage.items():
         clusters = {cluster for cluster, _ in uses}
-        if len(clusters) > 1 and any(cluster in current for cluster in clusters):
+        if len(clusters) > 1 and any(cluster in current_qualified for cluster in clusters):
             duplicates[address] = uses
     address_rows = []
     for path, values in all_values.items():
-        cluster = path.split("/")[2]
-        if cluster not in current:
+        parts = path.split("/")
+        cluster = f"{parts[1]}/{parts[2]}"
+        if cluster not in current_qualified:
             continue
         own_fields = {
             "services.APIServer.ipAddress": _nested(
