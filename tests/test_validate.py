@@ -61,10 +61,14 @@ class ValidateTest(unittest.TestCase):
         result = validate_infra_cluster(document)
         self.assertFalse(result.valid)
         self.assertIn(
-            "metadata: hub-cluster name must be ENVIRONMENT-infra; "
+            "metadata: infra-cluster name must be ENVIRONMENT-infra; "
             "expected bu-ist-demo-infra, got wrong-infra",
             result.errors,
         )
+        naming = {
+            check.name: check for check in result.checks
+        }["Environment and infra naming"]
+        self.assertEqual(naming.status, "fail")
         self.assertIn(
             "spec.variables.fields.machine_network.value: invalid CIDR",
             result.errors,

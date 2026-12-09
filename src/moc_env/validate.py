@@ -428,13 +428,16 @@ def _validation_checks(
         if isinstance(environment_name, str)
         else None
     )
+    naming_matches = (
+        expected_infra_name is not None and infra_name == expected_infra_name
+    )
     record(
         "Metadata",
         "Environment and infra naming",
         "metadata",
         f"ENVIRONMENT-infra ({expected_infra_name!r})",
         repr(infra_name),
-        not _has_error(errors, "metadata: infra-cluster name"),
+        naming_matches,
     )
 
     spec = document.get("spec")
@@ -654,7 +657,7 @@ def validate_infra_cluster(document: Any) -> ValidationResult:
         and infra_name != f"{environment_name}-infra"
     ):
         errors.append(
-            "metadata: hub-cluster name must be ENVIRONMENT-infra; "
+            "metadata: infra-cluster name must be ENVIRONMENT-infra; "
             f"expected {environment_name}-infra, got {infra_name}"
         )
 
