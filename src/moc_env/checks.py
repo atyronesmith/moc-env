@@ -893,7 +893,7 @@ class StatusChecker:
                     finally:
                         self.client.refs = refs
                 candidate = next((item for item in candidates[key]
-                                if item.id == check.id and item.check == check.check), None)
+                                if item.id == check.id and item.cluster == check.cluster), None)
                 if candidate is None or candidate.state in {"unknown", "blocked"}:
                     continue
                 before = self._candidate_field_rows(check)
@@ -2392,7 +2392,7 @@ class StatusChecker:
     def _apply_boot_image_severities(self, checks: list[CheckResult]) -> None:
         """Downgrade generic boot-image gaps when later-stage evidence exists."""
 
-        by_id = {check.id: check for check in checks}
+        by_key = {(check.id, check.cluster): check for check in checks}
         for check in checks:
             if check.id not in {"hub.boot_image", "workload.boot_image"}:
                 continue
@@ -2403,8 +2403,8 @@ class StatusChecker:
                 continue
 
             if check.id == "hub.boot_image":
-                defaults = by_id.get("hub.hosted_cluster_defaults")
-                local_values = by_id.get("hub.local_cluster_values")
+                defaults = by_key.get(("hub.hosted_cluster_defaults", check.cluster))
+                local_values = by_key.get(("hub.local_cluster_values", check.cluster))
                 later_evidence = (
                     defaults is not None
                     and defaults.state == "declared_in_main"
@@ -2412,7 +2412,9 @@ class StatusChecker:
                     and local_values.state == "declared_in_main"
                 )
             else:
-                workload_values = by_id.get("workload.hosted_cluster_values")
+                workload_values = by_key.get(
+                    ("workload.hosted_cluster_values", check.cluster)
+                )
                 later_evidence = (
                     workload_values is not None
                     and workload_values.state == "declared_in_main"
