@@ -300,8 +300,7 @@ def diff_handler(
         rendered = render_diff_markdown(diff)
     else:
         rendered = render_diff_text(diff)
-    write_output(args, rendered, "environment diff", source=diff)
-    return 0
+    return write_output(args, rendered, "environment diff", source=diff)
 
 
 class ProgressReporter:

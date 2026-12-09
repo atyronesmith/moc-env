@@ -293,10 +293,46 @@ class RedactionCliTest(unittest.TestCase):
         self.assertEqual(data["redaction"]["mode"], "keyed-pseudonyms")
         self.assertEqual(find_identifiers(path.read_text(encoding="utf-8")), [])
 
+    def test_diff_publish_guard_rejects_unredacted_output(self) -> None:
+        path = Path(self.output_directory.name) / "diff-guard.md"
+        with patch.dict(os.environ, {"MOC_ENV_REQUIRE_REDACTION": "1"}):
+            exit_code, _stdout, stderr = self.run_cli(
+                [
+                    "diff",
+                    "bu-ist-demo",
+                    "bu-ist-demo",
+                    "--format",
+                    "markdown",
+                    "--output",
+                    str(path),
+                ]
+            )
+
+        self.assertEqual(exit_code, 2)
+        self.assertFalse(path.exists())
+        self.assertIn("refusing to emit unredacted report output", stderr)
+
+    def test_diff_redacted_output_succeeds(self) -> None:
+        path = Path(self.output_directory.name) / "diff-redacted.md"
+        exit_code, _stdout, stderr = self.run_cli(
+            [
+                "diff",
+                "bu-ist-demo",
+                "bu-ist-demo",
+                "--format",
+                "markdown",
+                "--redact",
+                "--output",
+                str(path),
+            ]
+        )
+
+        self.assertEqual(exit_code, 0, stderr)
+        self.assertIn("Redacted for publication", path.read_text(encoding="utf-8"))
+
 
 class CheckRedactionToolTest(unittest.TestCase):
-    def run_tool(self, *paths: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+    def run_tool(self, *paths: str) -> subprocess.CompletedProcess[str]:        return subprocess.run(
             [sys.executable, str(ROOT / "tools" / "check_redaction.py"), *paths],
             text=True,
             capture_output=True,

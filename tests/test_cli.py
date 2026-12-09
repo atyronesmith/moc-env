@@ -212,6 +212,25 @@ class CliDispatchTest(unittest.TestCase):
                 cli.main(["diff", "bu-ist-demo", "bu-ist-demo", "--ref", "not-a-ref"])
         self.assertEqual(raised.exception.code, 2)
 
+    def test_diff_output_write_failure_exits_two(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            blocker = Path(temporary_directory) / "blocker"
+            blocker.write_text("regular file, not a directory", encoding="utf-8")
+            exit_code, _stdout, stderr = self.run_cli(
+                [
+                    "diff",
+                    "bu-ist-demo",
+                    "bu-ist-demo",
+                    "--format",
+                    "markdown",
+                    "--output",
+                    str(blocker / "diff.md"),
+                ]
+            )
+
+        self.assertEqual(exit_code, 2)
+        self.assertIn("could not write", stderr)
+
     def test_top_level_help_lists_every_command(self) -> None:
         rendered = cli.build_parser().format_help()
 
