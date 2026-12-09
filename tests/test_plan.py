@@ -15,6 +15,7 @@ from moc_env.model import Environment
 from moc_env.observed import read_apps_observation, read_infra_observation
 from moc_env import cli
 from moc_env.plan import (
+    ChangePlanError,
     build_infra_change_plan,
     render_change_plan_markdown,
     render_change_plan_text,
@@ -134,6 +135,19 @@ class InfraChangePlanTest(unittest.TestCase):
         )
         self.assertEqual(reviews[0].path, "hub-images/group_vars/bu-ist-demo-infra/vars.yml")
 
+    def test_optional_source_without_provenance_raises_a_domain_error(self) -> None:
+        # spec.hubInventory is optional, so validation accepts its absence while
+        # the comparison still reports the three hub-inventory checks.
+        document = copy.deepcopy(self.document)
+        del document["spec"]["hubInventory"]
+
+        with self.assertRaises(ChangePlanError) as raised:
+            build_infra_change_plan(document, self.report(document))
+
+        self.assertIn(
+            "spec.hubInventory.present.value", str(raised.exception)
+        )
+
     def test_plan_serializes_to_json(self) -> None:
         document = copy.deepcopy(self.document)
         document["spec"]["variables"]["fields"]["api_ip"]["value"] = "10.20.27.99"
@@ -243,3 +257,20 @@ class InfraChangePlanTest(unittest.TestCase):
         self.assertIn(f"wrote markdown change plan to {output_path}", stderr)
         self.assertIn("# Infra Change Plan", rendered)
         self.assertIn("`update`", rendered)
+
+    def test_cli_plan_infra_without_provenance_exits_cleanly(self) -> None:
+        document = copy.deepcopy(self.document)
+        del document["spec"]["hubInventory"]
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "infra.yaml"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            exit_code, stdout, stderr = self.run_cli(
+                ["plan-infra", str(path), "--no-prs"]
+            )
+
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("cannot determine repository provenance", stderr)
+        self.assertIn("spec.hubInventory.present.value", stderr)
+        self.assertNotIn("Traceback", stderr)

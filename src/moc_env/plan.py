@@ -9,6 +9,17 @@ from typing import Any
 from .compare import ComparisonReport
 from .model import ChangePlan, Environment, PlannedChange
 
+
+class ChangePlanError(ValueError):
+    """A desired-state document cannot be converted into a change plan.
+
+    Raised when a check needs a repository operation but the source document
+    carries no provenance for the field. Validation does not require provenance
+    (hand-authored documents are legitimate), so the CLI reports this instead
+    of letting it escape as a traceback.
+    """
+
+
 _OPERATIONS_BY_STATE = {
     "missing_from_main": "create",
     "value_mismatch": "update",
@@ -99,8 +110,10 @@ def build_infra_change_plan(
         repository = provenance.get("repository")
         path = provenance.get("path")
         if not isinstance(repository, str) or not isinstance(path, str):
-            raise ValueError(
-                f"cannot determine repository provenance for field: {check.field}"
+            raise ChangePlanError(
+                "cannot determine repository provenance for field: "
+                f"{check.field}; the source document was not exported with "
+                "provenance"
             )
 
         changes.append(

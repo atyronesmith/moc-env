@@ -47,7 +47,7 @@ from .local_repository import LocalGitHubClient
 from .model import Environment
 from .live_cli import configure_capture, configure_verify, capture_handler, verify_handler
 from .observed import discover_workload_clusters, read_apps_observation, read_chart_values_reference_observation, read_infra_observation, read_issue_observation
-from .plan import build_infra_change_plan, render_change_plan_json, render_change_plan_markdown, render_change_plan_text
+from .plan import ChangePlanError, build_infra_change_plan, render_change_plan_json, render_change_plan_markdown, render_change_plan_text
 from .registry import DEFAULT_REGISTRY_PATH, EnvironmentRegistry, RegistryError
 from .repositories import status_request_urls
 from .report import (
@@ -537,7 +537,11 @@ def _plan_infra_handler(args: argparse.Namespace, **_context: Any) -> int:
     if loaded is None:
         return 2
     document, _environment, comparison = loaded
-    plan = build_infra_change_plan(document, comparison)
+    try:
+        plan = build_infra_change_plan(document, comparison)
+    except ChangePlanError as exc:
+        print(f"moc-env: {exc}", file=sys.stderr)
+        return 2
     if args.format == "json":
         rendered = render_change_plan_json(plan)
     elif args.format == "markdown":
