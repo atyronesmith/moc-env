@@ -9,8 +9,10 @@ from email.message import Message
 from http.client import IncompleteRead
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+from urllib.request import Request
 
-from moc_env.github import GitHubClient, GitHubError, RateLimitError
+from moc_env import github
+from moc_env.github import GitHubClient, GitHubError, RateLimitError, SafeRedirectHandler
 from moc_env.github_cache import github_response_cache_path
 
 
@@ -35,6 +37,39 @@ class GitHubClientTest(unittest.TestCase):
 
         self.assertEqual(warnings, [59])
         self.assertEqual(client.rate_limit_remaining, 58)
+
+    def test_redirect_strips_token_from_every_foreign_host(self) -> None:
+        handler = SafeRedirectHandler()
+        request = Request(
+            "https://api.github.com/repos/CCI-MOC/oac-apps/branches/main",
+            headers={"Authorization": "Bearer private-token"},
+        )
+        redirected = handler.redirect_request(
+            request, None, 302, "Found", {},
+            "https://api.github.company.example/branches/elsewhere",
+        )
+        self.assertNotIn("Authorization", redirected.headers)
+        self.assertEqual(request.get_header("Authorization"), "Bearer private-token")
+
+    def test_redirect_keeps_token_when_staying_on_the_api_host(self) -> None:
+        handler = SafeRedirectHandler()
+        request = Request(
+            "https://api.github.com/repos/CCI-MOC/oac-apps",
+            headers={"Authorization": "Bearer private-token"},
+        )
+        redirected = handler.redirect_request(
+            request, None, 301, "Moved Permanently", {},
+            "https://api.github.com/repositories/1234",
+        )
+        self.assertEqual(
+            redirected.get_header("Authorization"), "Bearer private-token"
+        )
+
+    def test_api_requests_open_through_the_safe_redirect_opener(self) -> None:
+        self.assertIn(
+            SafeRedirectHandler,
+            [type(handler) for handler in github._opener.handlers],
+        )
 
     def test_counted_endpoints_exclude_free_and_not_modified_responses(self) -> None:
         client = GitHubClient()

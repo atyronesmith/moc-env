@@ -17,10 +17,10 @@ from .charts import (
     ChartCluster,
     ChartInventory,
     ChartInventoryError,
-    _markdown_row_values,
-    _markdown_table,
-    _summary_cell,
-    _summary_tables,
+    markdown_row_values,
+    markdown_table,
+    summary_cell,
+    summary_tables,
 )
 from .repositories import OAC_APPS_REPOSITORY
 
@@ -96,7 +96,7 @@ def _received_chart_rows(
     rows: list[list[str]] = []
     for row in cluster.rows:
         chart = str(row.get("chart") or "-")
-        markdown_row = _markdown_row_values(
+        markdown_row = markdown_row_values(
             row, sha, cluster.value_file_paths.get(chart)
         )
         chart_cell = _chart_cell(chart, rendered)
@@ -135,20 +135,20 @@ def _source_line(
 
 def _summary_section(inventory: ChartInventory, rendered: set[str]) -> list[str]:
     lines = ["## Which clusters get which charts", ""]
-    for table in _summary_tables(inventory):
+    for table in summary_tables(inventory):
         lines.append(f"### {table.name}")
         lines.append("")
         rows = [
             [
                 (
-                    _summary_cell(
+                    summary_cell(
                         value,
                         table.extras.get(str(row[0])),
                         chart_label=lambda name: _chart_cell(name, rendered),
                     )
                     if table.name in {"Workload features", "Hub groups"}
                     and index == 1
-                    else _summary_cell(value)
+                    else summary_cell(value)
                 )
                 for index, value in enumerate(row)
             ]
@@ -160,7 +160,7 @@ def _summary_section(inventory: ChartInventory, rendered: set[str]) -> list[str]
             if any(row[index] == "x" for row in table.rows)
         }
         lines.extend(
-            _markdown_table(
+            markdown_table(
                 [str(column) for column in table.columns],
                 rows,
                 centered,
@@ -250,7 +250,7 @@ def _values_section(
             lines.extend([f"Error: {cluster.error}", ""])
         else:
             lines.extend(
-                _markdown_table(
+                markdown_table(
                     list(_RECEIVED_COLUMNS),
                     _received_chart_rows(cluster, inventory.sha, rendered),
                 )
@@ -264,7 +264,7 @@ def _values_section(
                 )
                 lines.extend([f"#### {title}", ""])
                 lines.extend(
-                    _markdown_table(
+                    markdown_table(
                         list(_CLUSTER_OVERRIDE_COLUMNS),
                         _cluster_rows(entry, inventory.sha),
                         escape_cells=False,
@@ -284,7 +284,7 @@ def _page_chart_entries(
 
     names = {
         table.name: {str(row[0]) for row in table.rows}
-        for table in _summary_tables(inventory)
+        for table in summary_tables(inventory)
         if table.name in {"Hub groups", "Workload features"}
     }
     uses: dict[str, list[str]] = {}

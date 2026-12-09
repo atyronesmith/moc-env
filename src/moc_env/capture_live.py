@@ -18,11 +18,11 @@ from urllib.parse import urlsplit
 import yaml
 
 from .charts import ChartInventoryError, collect_chart_inventory
-from .cross_repo import _nested
+from .cross_repo import nested_value
 from .github import GitHubClient, GitHubError
 from .model import Environment
 from .observed import effective_hcp_external_domain
-from .verify_live import APPS, TRACKING, _template_kinds, _templates
+from .verify_live import APPS, TRACKING, template_kinds, chart_templates
 
 LOGIN_MESSAGE = "moc-env: install oc if needed and log in with oc login, then retry capture-live"
 EXCLUDED = frozenset({"Secret", "Event", "Endpoints", "ReplicaSet", "ReplicationController"})
@@ -135,7 +135,7 @@ def declared_resources(client: GitHubClient, environment: str, workload: str | N
     selected = {key: known[key] for key in REQUIRED}
     unresolved: list[str] = []
     for row in cluster.rows:
-        kinds, dynamic = _template_kinds(_templates(client, tree, row["chart"]))
+        kinds, dynamic = template_kinds(chart_templates(client, tree, row["chart"]))
         if dynamic:
             unresolved.append(f"{row['chart']}: dynamic or unresolved template kind")
         for group, kind in sorted(kinds, key=str):
@@ -246,8 +246,8 @@ def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
         if _ip_address(live_host):
             return unverified(
                 f"live API host is an IP address ({live_host}) while the declaration at {path} gives a DNS name")
-        api_name = _dns_name(_nested(values, ("clusterAPIDomainName",)))
-        cluster_domain = _dns_name(_nested(values, ("clusterDomain",)))
+        api_name = _dns_name(nested_value(values, ("clusterAPIDomainName",)))
+        cluster_domain = _dns_name(nested_value(values, ("clusterDomain",)))
         hub_candidates = [api_name] if api_name else ([f"api.{cluster_domain}"] if cluster_domain else [])
         if not hub_candidates:
             return unverified(f"declared API name cannot be derived: clusterAPIDomainName/clusterDomain in {path}")
@@ -270,7 +270,7 @@ def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
     if live_ip is not None:
         live_host = str(live_ip)
         for field in ("ipAddress", "externalIpAddress"):
-            address = _nested(values, ("services", "APIServer", field))
+            address = nested_value(values, ("services", "APIServer", field))
             if address in (None, ""):
                 continue
             try:
@@ -292,9 +292,9 @@ def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
             return
         # Mirror hosted-cluster's hcpInternalDomain, hcpExternalDomain,
         # serviceDefaults/serviceHostname, and kubeAPIServerDNSName helpers.
-        internal = _dns_name(_nested(hub_values, ("hcpInternalDomain",)))
+        internal = _dns_name(nested_value(hub_values, ("hcpInternalDomain",)))
         external = _dns_name(effective_hcp_external_domain(hub_values))
-        cluster_name = _dns_name(_nested(values, ("clusterName",)))
+        cluster_name = _dns_name(nested_value(values, ("clusterName",)))
         if internal is None or external is None or cluster_name is None:
             manifest["identity_reason"] = f"declared API names cannot be derived: clusterName in {path}; hcpInternalDomain/hcpExternalDomain in {hub_path}"
             return

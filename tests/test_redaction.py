@@ -62,6 +62,22 @@ class RedactorTest(unittest.TestCase):
         redacted = self.redactor.redact("Generated 2026-11-19 21:01:09 UTC")
         self.assertIn("21:01:09", redacted)
 
+    def test_ipv4_mapped_ipv6_is_fully_redacted(self) -> None:
+        text = "BMC ::ffff:10.20.9.11 and again ::FFFF:10.20.9.11"
+        redacted = self.redactor.redact(text)
+
+        self.assertNotIn("10.20.9.11", redacted)
+        self.assertNotIn(".20.9.11", redacted)
+        tokens = re.findall(r"ip:[0-9a-f]{10}", redacted)
+        self.assertEqual(len(tokens), 2)
+        self.assertEqual(len(set(tokens)), 1)
+        self.assertEqual(find_identifiers(redacted), [])
+
+    def test_ipv4_mapped_loopback_is_preserved(self) -> None:
+        text = "local ::ffff:127.0.0.1"
+        self.assertEqual(self.redactor.redact(text), text)
+        self.assertEqual(find_identifiers(text), [])
+
     def test_loopback_and_unspecified_addresses_are_preserved(self) -> None:
         text = ":: ::1 127.0.0.1 ::-webkit-scrollbar"
         self.assertEqual(self.redactor.redact(text), text)

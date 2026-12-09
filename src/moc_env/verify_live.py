@@ -18,7 +18,7 @@ from . import feature_charts
 from .charts import ChartInventoryError, collect_chart_inventory
 from .github import GitHubClient
 from .observed import find_cluster_hosts
-from .report import _markdown_table, render_json
+from .report import markdown_table, render_json
 
 APPS = "CCI-MOC/oac-apps"
 INFRA = "CCI-MOC/oac-infra"
@@ -180,7 +180,7 @@ def _values(client: GitHubClient, tree: dict[str, Any], paths: list[str]) -> tup
     return merged, provenance
 
 
-def _template_kinds(texts: list[str]) -> tuple[set[tuple[str | None, str]], bool]:
+def template_kinds(texts: list[str]) -> tuple[set[tuple[str | None, str]], bool]:
     """Extract literal group/kind pairs without rendering or running Helm."""
     kinds: set[tuple[str | None, str]] = set()
     unresolved = False
@@ -201,7 +201,7 @@ def _template_kinds(texts: list[str]) -> tuple[set[tuple[str | None, str]], bool
 
 def _chart_visibility(snapshot: Snapshot, texts: list[str]) -> tuple[str, bool]:
     """Only complete readable template-kind coverage can establish absence."""
-    kinds, unresolved = _template_kinds(texts)
+    kinds, unresolved = template_kinds(texts)
     problems = []
     forbidden = 0
     other = 0
@@ -225,7 +225,7 @@ def _chart_visibility(snapshot: Snapshot, texts: list[str]) -> tuple[str, bool]:
     return "; ".join(problems), bool(problems) and other == 0 and forbidden > 0
 
 
-def _templates(client: GitHubClient, tree: dict[str, Any], chart: str,
+def chart_templates(client: GitHubClient, tree: dict[str, Any], chart: str,
             seen: frozenset[str] = frozenset()) -> list[str]:
     """Include local library dependencies, not just the parent's include calls."""
     if chart in seen:
@@ -238,7 +238,7 @@ def _templates(client: GitHubClient, tree: dict[str, Any], chart: str,
         repository = dependency.get("repository", "")
         if repository.startswith("file://../"):
             name = repository.removeprefix("file://../")
-            dependency_texts = _templates(client, tree, name, seen | {chart})
+            dependency_texts = chart_templates(client, tree, name, seen | {chart})
             if not dependency_texts:
                 texts.append("kind: {{ unread_dependency }}")
             texts.extend(dependency_texts)
@@ -316,7 +316,7 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
         values, sources = _values(client, tree, paths)
         resolved[chart] = values, sources
         live = snapshot.tracked(f"hub-{chart}" if hub else f"{workload}-{chart}")
-        templates = _templates(client, tree, chart)
+        templates = chart_templates(client, tree, chart)
         visibility, only_forbidden = _chart_visibility(snapshot, templates)
         enabled = values.get("enabled", True) is not False
         if enabled and live:
@@ -642,7 +642,7 @@ def render_live_report(report: dict[str, Any], format: str = "text") -> str:
                     for name, pod in zip(pod_names, row.get("pods", []))]
             rendered_rows.append((row, evidence, pod_lines))
         if format == "markdown":
-            lines.extend(_markdown_table(["Name", "Verdict", "Evidence"],
+            lines.extend(markdown_table(["Name", "Verdict", "Evidence"],
                 [[row["name"], row["verdict"], list(filter(None, [evidence, *pod_lines]))]
                     for row, evidence, pod_lines in rendered_rows]))
         else:

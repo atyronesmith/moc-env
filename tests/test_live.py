@@ -20,7 +20,7 @@ from moc_env.capture_live import (LOGIN_MESSAGE, CaptureError, REQUIRED,
                                   capture_live, native_resources)
 from moc_env.live_cli import _default_capture_output
 from moc_env.verify_live import (LocalRepositories, Snapshot, _quantity, render_live_report,
-                                 _chart_visibility, _templates, verify_live, APPS)
+                                 _chart_visibility, chart_templates, verify_live, APPS)
 
 from test_inventory_inheritance import AuroraInventoryClient
 
@@ -169,7 +169,7 @@ class VerifyLiveTest(unittest.TestCase):
         snapshot = Snapshot(self.snapshot)
         tree = self.client.get_tree(APPS)
         detail, only_forbidden = _chart_visibility(
-            snapshot, _templates(self.client, tree, "dns-operator-config"))
+            snapshot, chart_templates(self.client, tree, "dns-operator-config"))
         self.assertTrue(only_forbidden)
         self.assertIn("dnses.operator.openshift.io: Forbidden", detail)
 

@@ -74,9 +74,12 @@ _MAC_DOTTED = re.compile(
 _IPV4 = re.compile(
     r"(?<!\w)(?<!\d\.)(?:\d{1,3}\.){3}\d{1,3}(?!\w)(?!\.\d)"
 )
+_IPV6_EMBEDDED = re.compile(
+    r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,6}(?:\d{1,3}\.){3}\d{1,3}(?![\w.])"
+)
 _IPV6 = re.compile(
     r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}"
-    r"(?:%[\w.-]+)?(?![\w:])"
+    r"(?:%[\w.-]+)?(?![\w:])(?!\.\d)"
 )
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _UUID = re.compile(
@@ -184,6 +187,7 @@ class Redactor:
         text = _MAC_COLON.sub(lambda match: self.token("mac", canonical_mac(match.group(0))), text)
         text = _MAC_HYPHEN.sub(lambda match: self.token("mac", canonical_mac(match.group(0))), text)
         text = _MAC_DOTTED.sub(lambda match: self.token("mac", canonical_mac(match.group(0))), text)
+        text = _IPV6_EMBEDDED.sub(self._redact_ipv6, text)
         text = _IPV6.sub(self._redact_ipv6, text)
         text = _IPV4.sub(self._redact_ipv4, text)
         text = _EMAIL.sub(lambda match: self.token("email", match.group(0).lower()), text)
@@ -214,7 +218,13 @@ class Redactor:
             parsed = ipaddress.IPv6Address(address)
         except ValueError:
             return value
-        if parsed.is_loopback or parsed.is_unspecified:
+        # IPv4-mapped addresses (::ffff:127.0.0.1) report is_loopback False, so
+        # check the embedded IPv4 address too.
+        mapped = parsed.ipv4_mapped
+        if mapped is not None:
+            if mapped.is_loopback or mapped.is_unspecified:
+                return value
+        elif parsed.is_loopback or parsed.is_unspecified:
             return value
         return self.token("ip", str(parsed))
 
@@ -287,6 +297,9 @@ def find_identifiers(
             address = ipaddress.IPv6Address(value.partition("%")[0])
         except ValueError:
             return False
+        mapped = address.ipv4_mapped
+        if mapped is not None:
+            return not (mapped.is_loopback or mapped.is_unspecified)
         return not (address.is_loopback or address.is_unspecified)
 
     def valid_uuid(value: str) -> bool:
@@ -295,6 +308,7 @@ def find_identifiers(
     scan(_MAC_COLON, "mac")
     scan(_MAC_HYPHEN, "mac")
     scan(_MAC_DOTTED, "mac")
+    scan(_IPV6_EMBEDDED, "ip", valid_ipv6)
     scan(_IPV6, "ip", valid_ipv6)
     scan(_IPV4, "ip", valid_ipv4)
     scan(_EMAIL, "email")

@@ -7,7 +7,7 @@ import unittest
 
 from moc_env.chart_page import render_chart_page
 from moc_env.chart_reference import ChartEntry, ChartReference, ValuesReference
-from moc_env.charts import ChartCluster, ChartInventory, _summary_tables, render_chart_inventory
+from moc_env.charts import ChartCluster, ChartInventory, summary_tables, render_chart_inventory
 
 
 def differing_inventory(*, disjoint: bool = False) -> ChartInventory:
@@ -37,7 +37,7 @@ def differing_inventory(*, disjoint: bool = False) -> ChartInventory:
 class SummaryExtrasTest(unittest.TestCase):
     def test_page_links_common_and_extra_charts_as_whole_names(self) -> None:
         inventory = differing_inventory()
-        table = _summary_tables(inventory)[1]
+        table = summary_tables(inventory)[1]
         self.assertEqual(table.rows[-1], ("extra-set", ("common-chart",)))
         self.assertEqual(table.extras, {"extra-set": {
             "alpha-worker": ("alpha-chart",), "beta-worker": ("beta-chart",),

@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from . import feature_charts
+from .chart_value_compare import values_equal
 
 ADDED = "added"
 CHANGED = "changed"
@@ -61,7 +62,7 @@ def _leaf_rows(
     default = _lookup(defaults, parts)
     if default is _MISSING:
         status = ADDED
-    elif default == value:
+    elif values_equal(default, value):
         status = RESTATED
     else:
         status = CHANGED

@@ -140,7 +140,7 @@ def _linked_code(value: Any, url: str | None) -> str:
     return MarkdownCell(f"[{rendered}]({url})") if url else rendered
 
 
-def _markdown_table(
+def markdown_table(
     headers: list[str],
     rows: list[list[Any]],
     plain_first_column: bool = False,
@@ -184,7 +184,7 @@ def _host_table(check: dict[str, Any], evidence: dict[str, Any]) -> list[str]:
     return [
         "**Observed hosts**",
         "",
-        *_markdown_table(["Host", "Node name", "BMC address", "Boot image URL", "Management (bm_management)"], rows),
+        *markdown_table(["Host", "Node name", "BMC address", "Boot image URL", "Management (bm_management)"], rows),
     ]
 
 
@@ -204,7 +204,7 @@ def _path_table(check: dict[str, Any], evidence: dict[str, Any]) -> list[str]:
     return [
         "**Expected paths**",
         "",
-        *_markdown_table(["Path", "Status"], rows),
+        *markdown_table(["Path", "Status"], rows),
     ]
 
 
@@ -276,7 +276,7 @@ def _field_table(check: dict[str, Any], evidence: dict[str, Any]) -> list[str]:
     return [
         "**Expected fields**",
         "",
-        *_markdown_table(["Expected field", "Status", "Observed value"], rows),
+        *markdown_table(["Expected field", "Status", "Observed value"], rows),
     ]
 
 
@@ -313,7 +313,7 @@ def _source_value_table(check: dict[str, Any], evidence: dict[str, Any]) -> list
     return [
         "**Observed declarations**",
         "",
-        *_markdown_table(["Field", "Value", "Confidence", "Source"], rows),
+        *markdown_table(["Field", "Value", "Confidence", "Source"], rows),
     ]
 
 
@@ -716,7 +716,7 @@ def _markdown_sources_table(report: dict[str, Any]) -> list[str]:
                 MarkdownCell(f"[{sha[:7]}]({commit_url})") if sha else "—",
             ]
         )
-    return _markdown_table(["Repository", "Ref", "Commit"], rows)
+    return markdown_table(["Repository", "Ref", "Commit"], rows)
 
 
 def _workload_checks(
@@ -899,7 +899,7 @@ def _markdown_history_lines(report: dict[str, Any]) -> list[str]:
     ]
     return [
         "## Recent changes", "", HISTORY_EXPLANATION, "",
-        *_markdown_table(["Repository", "Path", "History"], rows, True),
+        *markdown_table(["Repository", "Path", "History"], rows, True),
     ]
 
 
@@ -1576,7 +1576,7 @@ def _resource_class_documentation_lines(check: dict[str, Any], *, markdown: bool
     )
     headers = ["Host", "Inventory resource_class", "Documented hardware class", "Comparison"]
     if markdown:
-        return [f"**{title}**", "", note, "", *_markdown_table(headers, rows)]
+        return [f"**{title}**", "", note, "", *markdown_table(headers, rows)]
     return [
         "",
         f"  {title}",
@@ -1957,7 +1957,7 @@ def _oidc_markdown_table(check: dict[str, Any]) -> list[str] | None:
     return [
         "**Keycloak OIDC fields**",
         "",
-        *_markdown_table(["Field", "Expected", "Observed"], rows),
+        *markdown_table(["Field", "Expected", "Observed"], rows),
     ]
 
 
@@ -1982,7 +1982,7 @@ def _agent_label_markdown_table(check: dict[str, Any]) -> list[str] | None:
     return [
         "**Agent label inputs**",
         "",
-        *_markdown_table(
+        *markdown_table(
             ["Host", "bm_management", "mac_addr", "resource_class", "Management"], table_rows
         ),
     ]
@@ -2013,7 +2013,7 @@ def _feature_chart_markdown_table(check: dict[str, Any]) -> list[str]:
     return [
         "**Received charts**",
         "",
-        *_markdown_table(
+        *markdown_table(
             [
                 "Chart",
                 "Application set",
@@ -2160,7 +2160,7 @@ def _check_markdown_details(
     ]
     if check.get("id") in AGENT_LABEL_INPUT_CHECKS:
         lines.extend([f"**{input_heading}**", ""])
-    lines.extend(_markdown_table(_detail_table_headers(check), rows))
+    lines.extend(markdown_table(_detail_table_headers(check), rows))
     lines.extend(_resource_class_documentation_lines(check, markdown=True))
     if check.get("id") == "hub.local_cluster_values":
         required = set(evidence.get("expected_paths") or [])
@@ -2169,7 +2169,7 @@ def _check_markdown_details(
             [
                 "**Required files**",
                 "",
-                *_markdown_table(
+                *markdown_table(
                     ["Path", "Status"],
                     [
                         [path, "present" if path in found else "missing"]
@@ -2182,7 +2182,7 @@ def _check_markdown_details(
         )
         extra = sorted(found - required)
         if extra:
-            lines.extend(_markdown_table(["Path"], [[path] for path in extra]))
+            lines.extend(markdown_table(["Path"], [[path] for path in extra]))
         else:
             lines.extend(["None.", ""])
     lines.extend(_host_table(check, evidence))
@@ -2563,7 +2563,7 @@ def _markdown_pull_requests(report: dict[str, Any]) -> list[str]:
     headers = ["Repository", "PR", "Title", "Head branch", "Changed files"]
     open_rows = pull_rows({"open"})
     if open_rows:
-        lines.extend(["### Open", "", *_markdown_table(headers, open_rows, True)])
+        lines.extend(["### Open", "", *markdown_table(headers, open_rows, True)])
     else:
         lines.extend(["### Open", "", "None.", ""])
 
@@ -2893,7 +2893,7 @@ def render_diff_markdown(diff: dict[str, Any]) -> str:
         lines.extend([f"Generated {_generated_timestamp(diff)}.", ""])
     for scope in diff["scopes"]:
         lines.extend([f"## {scope['scope']}", ""])
-        lines.extend(_markdown_table(
+        lines.extend(markdown_table(
             ["Direction", "Checks passing"],
             [
                 [
@@ -2915,7 +2915,7 @@ def render_diff_markdown(diff: dict[str, Any]) -> str:
         facts = scope["structural_facts"]["different"]
         if facts:
             lines.extend(["**Structural facts**", ""])
-            lines.extend(_markdown_table(
+            lines.extend(markdown_table(
                 ["Fact", diff["environment_a"], diff["environment_b"]],
                 [[key, _diff_plain_value(values["a"]), _diff_plain_value(values["b"])] for key, values in facts.items()],
             ))
@@ -2927,7 +2927,7 @@ def render_diff_markdown(diff: dict[str, Any]) -> str:
     ]
     if source_rows:
         lines.extend(["## Compared source snapshots", ""])
-        lines.extend(_markdown_table(["Environment", "Repository", "Ref", "Commit"], source_rows))
+        lines.extend(markdown_table(["Environment", "Repository", "Ref", "Commit"], source_rows))
     return "\n".join(lines).rstrip() + "\n"
 
 

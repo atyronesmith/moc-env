@@ -19,24 +19,13 @@ from http.client import HTTPException
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request, build_opener
 
 from .environment_cache import environment_cache_directory
-from .github import GitHubClient, GitHubError
+from .github import GitHubClient, GitHubError, SafeRedirectHandler
 
 
 selected_backend: ContextVar[str] = ContextVar("github_backend", default="tarball")
-
-
-class SafeRedirectHandler(HTTPRedirectHandler):
-    """Never send API credentials to an archive/redirect host."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if redirected is not None and urlsplit(newurl).netloc != "api.github.com":
-            redirected.remove_header("Authorization")
-        return redirected
 
 
 class DownloadError(RuntimeError):

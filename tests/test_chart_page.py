@@ -379,7 +379,7 @@ def _generated_prose(inventory):
     assert reference is not None
     rendered = {entry.name for entry in reference.charts}
     with (
-        patch.object(chart_page, "_markdown_table", return_value=[]),
+        patch.object(chart_page, "markdown_table", return_value=[]),
         patch.object(chart_reference, "chart_entries_markdown", return_value=[]),
     ):
         lines = [

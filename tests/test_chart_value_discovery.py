@@ -153,6 +153,59 @@ class ChartValueDiscoveryTest(unittest.TestCase):
         )
         self.assertEqual(report.missing_evidence, ("dns-design",))
 
+    def test_discovery_matches_any_flattened_default_entry(self) -> None:
+        (self.repository / "charts" / "example-chart" / "values.yaml").write_text(
+            "exampleDefault: true\nexampleList:\n  - alpha\n  - beta\n",
+            encoding="utf-8",
+        )
+        (self.repository / "values" / "example-infra").mkdir(parents=True)
+        (self.repository / "values" / "example-infra" / "example-chart.yaml").write_text(
+            "exampleList:\n  - beta\n",
+            encoding="utf-8",
+        )
+
+        restated = build_discovery_report(
+            self._manual_with_list_default("beta"),
+            self.repository,
+            self.cache,
+        )
+        self.assertEqual(restated.default_conflicts, ())
+
+        conflicting = build_discovery_report(
+            self._manual_with_list_default("gamma"),
+            self.repository,
+            self.cache,
+        )
+        self.assertEqual(
+            [
+                (conflict.key, conflict.chart, conflict.manual_default, conflict.chart_default)
+                for conflict in conflicting.default_conflicts
+            ],
+            [("exampleList[]", "example-chart", "gamma", "alpha")],
+        )
+
+    def _manual_with_list_default(self, default: str) -> ManualDocumentation:
+        return ManualDocumentation(
+            sources={},
+            topics=(
+                ManualTopic(
+                    topic="example",
+                    title="Example",
+                    overview="Example.",
+                    variables=(
+                        ManualVariable(
+                            key="exampleList[]",
+                            title="Example list",
+                            group="Example",
+                            required=False,
+                            definition="Example list.",
+                            default=default,
+                        ),
+                    ),
+                ),
+            ),
+        )
+
     def test_discovery_reports_default_conflict(self) -> None:
         manual = ManualDocumentation(
             sources={},

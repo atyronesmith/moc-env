@@ -252,6 +252,35 @@ class OverrideRowsTest(unittest.TestCase):
     def test_no_layers_produce_no_rows(self) -> None:
         self.assertEqual(chart_overrides.override_rows(DEFAULTS, []), [])
 
+    def test_bool_is_not_equal_to_int_one(self) -> None:
+        rows = chart_overrides.override_rows(
+            {"replicas": 1},
+            [("values/h-infra/demo.yaml", {"replicas": True})],
+        )
+        self.assertEqual(
+            [(row["key"], row["status"]) for row in rows],
+            [("replicas", "changed")],
+        )
+
+        rows = chart_overrides.override_rows(
+            {"enabled": True},
+            [("values/h-infra/demo.yaml", {"enabled": True})],
+        )
+        self.assertEqual(
+            [(row["key"], row["status"]) for row in rows],
+            [("enabled", "restated")],
+        )
+
+    def test_nested_bool_is_not_equal_to_int_one(self) -> None:
+        rows = chart_overrides.override_rows(
+            {"options": [{"enabled": 1}]},
+            [("values/h-infra/demo.yaml", {"options": [{"enabled": True}]})],
+        )
+        self.assertEqual(
+            [(row["key"], row["status"]) for row in rows],
+            [("options", "changed")],
+        )
+
     def test_non_mapping_overrides_a_default_mapping(self) -> None:
         rows = chart_overrides.override_rows(
             {"image": {"repo": "quay.io/x/demo"}},

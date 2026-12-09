@@ -10,7 +10,7 @@ from fakes import FakeGitHubClient
 from moc_env.charts import (
     ChartCluster,
     ChartInventory,
-    _summary_tables,
+    summary_tables,
     collect_chart_inventory,
     render_chart_inventory,
 )
@@ -62,7 +62,7 @@ class SummaryClient(FakeGitHubClient):
 def assert_attribution(test: unittest.TestCase, inventory: ChartInventory) -> None:
     """Reconstruct each workload's attributed union from the displayed tables."""
 
-    tables = {table.name: table for table in _summary_tables(inventory)}
+    tables = {table.name: table for table in summary_tables(inventory)}
     workload_table = tables["Workload clusters"]
     features = {}
     for column, cell in tables["Workload features"].rows:
@@ -93,7 +93,7 @@ class ChartsSummaryTest(unittest.TestCase):
     def test_gated_sets_do_not_expand_the_shared_baseline(self) -> None:
         inventory = self.inventory()
         self.assertEqual(inventory.gated_application_sets, ("extra-set",))
-        tables = {table.name: table for table in _summary_tables(inventory)}
+        tables = {table.name: table for table in summary_tables(inventory)}
         self.assertEqual(
             tables["Workload clusters"].columns,
             ("", "baseline", "extra-set", "Charts"),
@@ -123,7 +123,7 @@ class ChartsSummaryTest(unittest.TestCase):
 
         inventory = collect_chart_inventory(MultipleEntriesClient())
         self.assertEqual(inventory.gated_application_sets, ("another-set", "extra-set"))
-        tables = {table.name: table for table in _summary_tables(inventory)}
+        tables = {table.name: table for table in summary_tables(inventory)}
         self.assertEqual(tables["Workload features"].rows[-1], (
             "extra-set", ("c",),
         ))
@@ -141,7 +141,7 @@ class ChartsSummaryTest(unittest.TestCase):
                 {**beta.rows[-1], "chart": "e"},
             ),
         )))
-        tables = {table.name: table for table in _summary_tables(inventory)}
+        tables = {table.name: table for table in summary_tables(inventory)}
         self.assertEqual(tables["Workload features"].rows[-1], (
             "extra-set", ("c",),
         ))
@@ -167,10 +167,10 @@ class ChartsSummaryTest(unittest.TestCase):
             replace(cluster, rows=tuple(row for row in cluster.rows if row["chart"] == chart))
             for cluster, chart in zip(workloads, ("a", "b"))
         ))
-        self.assertEqual(_summary_tables(inventory)[1].rows, (
+        self.assertEqual(summary_tables(inventory)[1].rows, (
             ("baseline", ()),
         ))
-        self.assertEqual(_summary_tables(inventory)[1].extras, {
+        self.assertEqual(summary_tables(inventory)[1].extras, {
             "baseline": {"alpha-worker": ("a",), "beta-worker": ("b",)},
         })
         assert_attribution(self, inventory)
@@ -185,7 +185,7 @@ class ChartsSummaryTest(unittest.TestCase):
             for cluster in inventory.clusters
         ))
 
-        tables = {table.name: table for table in _summary_tables(inventory)}
+        tables = {table.name: table for table in summary_tables(inventory)}
         self.assertNotIn("quay", {
             chart
             for _, charts in tables["Workload features"].rows

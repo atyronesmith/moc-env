@@ -13,7 +13,7 @@ from http.client import HTTPException
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .github_cache import GitHubResponseCache
 
@@ -27,6 +27,28 @@ class GitHubError(RuntimeError):
 
 class RateLimitError(GitHubError):
     """GitHub refused the request because the API quota was exhausted."""
+
+
+class SafeRedirectHandler(HTTPRedirectHandler):
+    """Never send API credentials to an archive/redirect host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None and urlsplit(newurl).netloc != "api.github.com":
+            redirected.remove_header("Authorization")
+        return redirected
+
+
+_opener = build_opener(SafeRedirectHandler())
+
+
+def urlopen(request: Request, timeout: float | None = None):
+    """Open a request through the credential-safe redirect handler.
+
+    Kept as a module-level name so tests can patch ``moc_env.github.urlopen``.
+    """
+
+    return _opener.open(request, timeout=timeout)
 
 
 class GitHubClient:

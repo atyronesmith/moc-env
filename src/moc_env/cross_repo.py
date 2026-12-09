@@ -96,7 +96,7 @@ def _parse_yaml(text: str | None, error: str | None) -> tuple[Any, str | None]:
         return None, f"YAML could not be parsed: {exc}"
 
 
-def _hcl_string(body: str, key: str) -> str | None:
+def hcl_string(body: str, key: str) -> str | None:
     match = re.search(rf'^\s*{re.escape(key)}\s*=\s*"([^"]+)"', body, re.MULTILINE)
     return match.group(1) if match else None
 
@@ -434,14 +434,14 @@ def _quay_oidc_check(
         clients.append(
             {
                 "name": name,
-                "client_id": _hcl_string(body, "client_id"),
+                "client_id": hcl_string(body, "client_id"),
                 "enabled": _hcl_bool(body, "enabled"),
                 "standard_flow_enabled": _hcl_bool(body, "standard_flow_enabled"),
                 "valid_redirect_uris": _hcl_strings(body, "valid_redirect_uris"),
             }
         )
     secrets = [
-        _hcl_string(body, "name")
+        hcl_string(body, "name")
         for _, body in _terraform_resources(text, "aws_secretsmanager_secret")
     ]
 
@@ -562,12 +562,12 @@ def _moc_aws_checks(
         if block_error:
             results.append(_unknown(oidc_id, scope, cluster, MOC_AWS_REPOSITORY, MOC_AWS_MAIN, block_error, {"cluster_name": cluster}))
             continue
-        matches = [body for _, body in blocks if _hcl_string(body, "cluster_name") == cluster]
+        matches = [body for _, body in blocks if hcl_string(body, "cluster_name") == cluster]
         expected = {"cluster_name": cluster}
         if not matches:
             results.append(_result(oidc_id, scope, cluster, MOC_AWS_REPOSITORY, MOC_AWS_MAIN, "missing", "blocking", expected, None, f"No moc-aws OIDC cluster entry has cluster_name {cluster}."))
         else:
-            observed = {"cluster_name": _hcl_string(matches[0], "cluster_name"), "eso_writable_secret_prefixes": _hcl_strings(matches[0], "eso_writable_secret_prefixes")}
+            observed = {"cluster_name": hcl_string(matches[0], "cluster_name"), "eso_writable_secret_prefixes": _hcl_strings(matches[0], "eso_writable_secret_prefixes")}
             results.append(_result(oidc_id, scope, cluster, MOC_AWS_REPOSITORY, MOC_AWS_MAIN, "declared_in_main", "info", expected, observed, f"The moc-aws OIDC cluster entry for {cluster} is present."))
 
         cert_id = f"{scope}.moc_aws_cert_manager_policy"
@@ -578,11 +578,11 @@ def _moc_aws_checks(
             (name, body)
             for name, body in cert_blocks
             if _field_names_cluster(
-                _hcl_string(body, "cluster_subdomain"), cluster
+                hcl_string(body, "cluster_subdomain"), cluster
             )
-            or _field_names_cluster(_hcl_string(body, "policy_name"), cluster)
+            or _field_names_cluster(hcl_string(body, "policy_name"), cluster)
             or _field_names_cluster(
-                _hcl_string(body, "policy_name"),
+                hcl_string(body, "policy_name"),
                 cluster.replace("-", "_"),
             )
         ]
@@ -605,7 +605,7 @@ def _moc_aws_checks(
         if block_error:
             results.append(_unknown("hub.moc_aws_hosted_secret_prefix", "hub", environment.infra_cluster, MOC_AWS_REPOSITORY, MOC_AWS_MAIN, block_error, [prefix]))
         else:
-            hub = next((body for _, body in blocks if _hcl_string(body, "cluster_name") == environment.infra_cluster), None)
+            hub = next((body for _, body in blocks if hcl_string(body, "cluster_name") == environment.infra_cluster), None)
             writable = _hcl_strings(hub, "eso_writable_secret_prefixes") if hub else []
             if prefix in writable:
                 results.append(_result("hub.moc_aws_hosted_secret_prefix", "hub", environment.infra_cluster, MOC_AWS_REPOSITORY, MOC_AWS_MAIN, "declared_in_main", "info", {"eso_writable_secret_prefix": prefix}, {"eso_writable_secret_prefix": writable}, f"The hub can write hosted-cluster secrets at {prefix}."))
@@ -680,7 +680,7 @@ def _dns_records_check(
     )
 
 
-def _nested(data: dict[str, Any], path: tuple[str, ...]) -> Any:
+def nested_value(data: dict[str, Any], path: tuple[str, ...]) -> Any:
     value: Any = data
     for key in path:
         if not isinstance(value, dict):
@@ -729,8 +729,8 @@ def _evaluate_keycloak_client(
         "openshift_redirect_uri": f"https://oauth-{workload}.{external_domain}:443/oauth2callback/mocsso",
         "client_secret_name": f"cluster/{environment.infra_cluster}/hostedcluster/{workload}/keycloak-oidc",
     }
-    block = next((body for _, body in blocks if _hcl_string(body, "cluster_name") == workload), None)
-    observed = {key: _hcl_string(block, key) if block else None for key in expected}
+    block = next((body for _, body in blocks if hcl_string(body, "cluster_name") == workload), None)
+    observed = {key: hcl_string(block, key) if block else None for key in expected}
     nonmatching = [key for key, value in expected.items() if observed[key] != value]
     return {
         "expected": expected,
@@ -750,7 +750,7 @@ def _keycloak_workload_check(
     hub_values_file: dict[str, Any] | None,
     progress: ProgressCallback | None,
 ) -> CheckResult | None:
-    enabled = _nested(values or {}, ("oauth", "mocsso", "enabled")) is True
+    enabled = nested_value(values or {}, ("oauth", "mocsso", "enabled")) is True
     if not enabled:
         return None
     evaluation = _evaluate_keycloak_client(
@@ -798,9 +798,9 @@ def _identity_provider_check(
 
     if values is None:
         return None
-    mocsso_enabled = _nested(values, ("oauth", "mocsso", "enabled"))
+    mocsso_enabled = nested_value(values, ("oauth", "mocsso", "enabled"))
     enabled = mocsso_enabled is True
-    identity_providers = _nested(values, ("oauth", "identityProviders"))
+    identity_providers = nested_value(values, ("oauth", "identityProviders"))
     if (
         not enabled
         and isinstance(identity_providers, list)
@@ -1431,7 +1431,7 @@ def _workload_value_checks(
             ])
             continue
 
-        api_ip = _nested(values, ("services", "APIServer", "ipAddress"))
+        api_ip = nested_value(values, ("services", "APIServer", "ipAddress"))
         expected = {"ipAddress": api_ip, "machine_network": machine_network}
         if _address_in(api_ip, machine_network):
             results.append(_result("workload.api_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", expected, api_ip, "The API address is inside the hub machine network."))
@@ -1439,7 +1439,7 @@ def _workload_value_checks(
             results.append(_result("workload.api_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected, api_ip, "The API address is not inside the hub machine network."))
 
         if not is_kubevirt_hosted(apps, environment.infra_cluster, workload):
-            pool = _nested(values, ("ingress", "poolAddress"))
+            pool = nested_value(values, ("ingress", "poolAddress"))
             network = _workload_network(vlans, workload, documented_vlans, esi_networks)
             expected_pool = {
                 "poolAddress": pool,
@@ -1470,7 +1470,7 @@ def _workload_value_checks(
                     else:
                         results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, "The ingress pool address is on the wrong network." + network_reason, evidence=evidence))
 
-        hostnames = [record.get("hostname") for record in (_nested(values, ("dns", "records")) or []) if isinstance(record, dict)]
+        hostnames = [record.get("hostname") for record in (nested_value(values, ("dns", "records")) or []) if isinstance(record, dict)]
         external_domain = effective_hcp_external_domain(hub_values_file)
         valid_domains = tuple(
             domain
@@ -1730,7 +1730,7 @@ def _workload_value_checks(
                     reason += " " + " ".join(shared_reasons)
                 results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "value_mismatch", "blocking", pools, pool_results, reason, evidence=pool_evidence))
 
-            gpu_enabled = str(_nested(values, ("clusterLabels", "massopen.cloud/feature-gpu"))).lower() == "true"
+            gpu_enabled = str(nested_value(values, ("clusterLabels", "massopen.cloud/feature-gpu"))).lower() == "true"
             gpu_hosts = [
                 host
                 for host in hosts
@@ -1891,10 +1891,10 @@ def _workload_value_checks(
         parts = path.split("/")
         cluster = f"{parts[1]}/{parts[2]}"
         fields = {
-            "services.APIServer.ipAddress": _nested(values, ("services", "APIServer", "ipAddress")),
-            "ingress.poolAddress": _nested(values, ("ingress", "poolAddress")),
-            "services.APIServer.externalIpAddress": _nested(values, ("services", "APIServer", "externalIpAddress")),
-            "ingress.externalIpAddress": _nested(values, ("ingress", "externalIpAddress")),
+            "services.APIServer.ipAddress": nested_value(values, ("services", "APIServer", "ipAddress")),
+            "ingress.poolAddress": nested_value(values, ("ingress", "poolAddress")),
+            "services.APIServer.externalIpAddress": nested_value(values, ("services", "APIServer", "externalIpAddress")),
+            "ingress.externalIpAddress": nested_value(values, ("ingress", "externalIpAddress")),
         }
         for field, address in fields.items():
             if address is not None:
@@ -1915,14 +1915,14 @@ def _workload_value_checks(
         if cluster not in current_qualified:
             continue
         own_fields = {
-            "services.APIServer.ipAddress": _nested(
+            "services.APIServer.ipAddress": nested_value(
                 values, ("services", "APIServer", "ipAddress")
             ),
-            "ingress.poolAddress": _nested(values, ("ingress", "poolAddress")),
-            "services.APIServer.externalIpAddress": _nested(
+            "ingress.poolAddress": nested_value(values, ("ingress", "poolAddress")),
+            "services.APIServer.externalIpAddress": nested_value(
                 values, ("services", "APIServer", "externalIpAddress")
             ),
-            "ingress.externalIpAddress": _nested(
+            "ingress.externalIpAddress": nested_value(
                 values, ("ingress", "externalIpAddress")
             ),
         }
@@ -1978,7 +1978,7 @@ def _workload_value_checks(
             continue
         values = all_values[path]
         own_fields = {
-            field: _nested(values, tuple(field.split(".")))
+            field: nested_value(values, tuple(field.split(".")))
             for field in internal_fields
         }
         groups: dict[str, list[str]] = {}

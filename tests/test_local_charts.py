@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from moc_env import cli
+from moc_env.chart_page import render_chart_page
 from moc_env.charts import collect_chart_inventory, render_chart_inventory
 from moc_env.github import GitHubClient
 from moc_env.local_repository import LocalGitHubClient
@@ -171,6 +172,14 @@ def without_source_line(text: str, output_format: str) -> str:
     return re.sub(r"^Source: .*$", "Source: <source>", text, flags=re.MULTILINE)
 
 
+def render_view(inventory, view, output_format):
+    """Render like the CLI: the page view is dispatched by cli, not charts."""
+
+    if view == "page":
+        return render_chart_page(inventory)
+    return render_chart_inventory(inventory, view=view, format=output_format)
+
+
 class LocalChartsTest(unittest.TestCase):
     def setUp(self) -> None:
         cache = tempfile.TemporaryDirectory()
@@ -219,8 +228,8 @@ class LocalChartsTest(unittest.TestCase):
             ]
             for view, output_format in combinations:
                 with self.subTest(view=view, format=output_format):
-                    rendered = render_chart_inventory(
-                        local_inventory, view=view, format=output_format
+                    rendered = render_view(
+                        local_inventory, view, output_format
                     )
                     self.assertTrue(rendered.strip())
                     self.assertIn("frobnicator", rendered)
@@ -253,15 +262,11 @@ class LocalChartsTest(unittest.TestCase):
             with self.subTest(view=view, format=output_format):
                 self.assertEqual(
                     without_source_line(
-                        render_chart_inventory(
-                            local_inventory, view=view, format=output_format
-                        ),
+                        render_view(local_inventory, view, output_format),
                         output_format,
                     ),
                     without_source_line(
-                        render_chart_inventory(
-                            fake_inventory, view=view, format=output_format
-                        ),
+                        render_view(fake_inventory, view, output_format),
                         output_format,
                     ),
                 )

@@ -8,7 +8,7 @@ import unittest
 import yaml
 
 from moc_env import chart_reference
-from moc_env.charts import _summary_tables, collect_chart_inventory, render_chart_inventory
+from moc_env.charts import summary_tables, collect_chart_inventory, render_chart_inventory
 from moc_env.github import GitHubClient
 
 from test_charts_summary import managed_template
@@ -62,7 +62,7 @@ class ChartInfrastructureClustersTest(unittest.TestCase):
 
     def test_agent_workload_is_also_an_infrastructure_role_in_all_formats(self):
         inventory = self.inventory()
-        tables = _summary_tables(inventory)
+        tables = summary_tables(inventory)
         names = [table.name for table in tables]
         self.assertEqual(names[names.index("Hub add-ons") + 1], "Infrastructure clusters")
         table = next(table for table in tables if table.name == "Infrastructure clusters")

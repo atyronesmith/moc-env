@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 from .chart_values import ManualDocumentation, ManualVariable
+from .chart_value_compare import values_equal
 
 
 @dataclass(frozen=True)
@@ -195,14 +196,18 @@ def _default_conflicts(
             defaults = _flatten(_chart_defaults(repository, chart))
             if key not in defaults:
                 continue
-            chart_default = defaults[key][0]
-            if chart_default != variable.default:
+            # ``[]``-style flattened keys hold one entry per list item; the
+            # manual default is restated when any entry matches it.
+            chart_defaults = defaults[key]
+            if not any(
+                values_equal(value, variable.default) for value in chart_defaults
+            ):
                 conflicts.append(
                     DefaultConflict(
                         key=key,
                         chart=chart,
                         manual_default=variable.default,
-                        chart_default=chart_default,
+                        chart_default=chart_defaults[0],
                     )
                 )
     return tuple(conflicts)

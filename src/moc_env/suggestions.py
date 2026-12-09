@@ -11,7 +11,7 @@ from copy import copy
 from dataclasses import dataclass
 import re
 
-from .cross_repo import _hcl_string
+from .cross_repo import hcl_string
 from .github import GitHubClient, GitHubError
 from .model import CheckResult, Environment
 
@@ -111,12 +111,12 @@ def _copy_entry(reference: Entry, check: CheckResult) -> str:
 
     replacements = {reference.key: key}
     for field, value in wanted.items():
-        old = _hcl_string(reference.code, field)
+        old = hcl_string(reference.code, field)
         if old is None:
             raise CannotSuggest(f"{field} cannot be derived")
         replacements[old] = value
     if not cert and check.id.endswith("moc_aws_oidc_cluster"):
-        old_cluster = _hcl_string(reference.code, "cluster_name")
+        old_cluster = hcl_string(reference.code, "cluster_name")
         if old_cluster is None:
             raise CannotSuggest("cluster_name cannot be derived")
         replacements[old_cluster.replace("-", "_")] = cluster.replace("-", "_")
@@ -137,8 +137,8 @@ def _copy_entry(reference: Entry, check: CheckResult) -> str:
                 raise CannotSuggest(f"{field} cannot be derived")
         elif cert and field == "policy_description":
             # Preserve the reference wording, substituting its known names.
-            old_domain = _hcl_string(reference.code, "zone_name")
-            description = _hcl_string(reference.code, field)
+            old_domain = hcl_string(reference.code, "zone_name")
+            description = hcl_string(reference.code, field)
             old_cluster = reference.key.removeprefix("cert_manager_policy_").replace("_", "-")
             replacements[old_cluster] = cluster
             if (

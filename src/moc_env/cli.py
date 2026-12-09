@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from .checks import Clock, StatusChecker, list_environments, with_estimated_access
 from .chart_reference import missing_description_warnings
+from .chart_page import render_chart_page
 from .charts import (
     ChartInventoryError,
     collect_chart_inventory,
@@ -702,12 +703,16 @@ def _charts_handler(
         ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
-    rendered = render_chart_inventory(
-        inventory,
-        view=args.view,
-        format=output_format,
-        charts=args.chart,
-        command=arguments or (),
+    rendered = (
+        render_chart_page(inventory)
+        if args.view == "page"
+        else render_chart_inventory(
+            inventory,
+            view=args.view,
+            format=output_format,
+            charts=args.chart,
+            command=arguments or (),
+        )
     )
     exit_code = write_output(
         args, rendered, f"{output_format} chart inventory"

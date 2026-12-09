@@ -1379,7 +1379,7 @@ def _markdown_values_cell(path: str | None, sha: str) -> str:
     return f"[yes]({url})"
 
 
-def _markdown_row_values(
+def markdown_row_values(
     row: dict[str, Any],
     sha: str,
     value_paths: tuple[str | None, str | None] | None = None,
@@ -1556,7 +1556,7 @@ def _render_overrides_markdown(inventory: ChartInventory) -> str:
             lines.append(f"### {entry['chart']}")
             lines.append("")
             lines.extend(
-                _markdown_table(
+                markdown_table(
                     list(_OVERRIDE_COLUMNS),
                     [
                         _override_markdown_values(row, inventory.sha)
@@ -1655,7 +1655,7 @@ def _feature_column(row: dict[str, Any]) -> str:
     return placement[: -len(suffix)] if placement.endswith(suffix) else placement
 
 
-def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
+def summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
     workloads = sorted(
         (cluster for cluster in inventory.clusters if cluster.kind == "workload"),
         key=lambda cluster: cluster.name,
@@ -1874,7 +1874,7 @@ def _summary_tables(inventory: ChartInventory) -> list[SummaryTable]:
     return tables
 
 
-def _summary_cell(
+def summary_cell(
     value: Any,
     extras: Mapping[str, tuple[str, ...]] | None = None,
     *,
@@ -1896,7 +1896,7 @@ def _summary_cell(
 
 def _summary_row(table: SummaryTable, row: tuple[Any, ...]) -> list[str]:
     return [
-        _summary_cell(value, table.extras.get(str(row[0])) if index == 1 else None)
+        summary_cell(value, table.extras.get(str(row[0])) if index == 1 else None)
         for index, value in enumerate(row)
     ]
 
@@ -1951,7 +1951,7 @@ def _render_summary_text(inventory: ChartInventory) -> str:
     if not inventory.clusters and inventory.hidden_clusters:
         return _no_deployment_clusters_line(inventory) + "\n"
     lines: list[str] = []
-    for table in _summary_tables(inventory):
+    for table in summary_tables(inventory):
         lines.append(table.name)
         append_text_table(
             lines,
@@ -1983,7 +1983,7 @@ def _markdown_cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", "<br>")
 
 
-def _markdown_table(
+def markdown_table(
     headers: list[str],
     rows: list[list[str]],
     center_columns: set[int] | None = None,
@@ -2021,10 +2021,10 @@ def _render_cluster_markdown(inventory: ChartInventory) -> str:
             lines.append(f"Error: {cluster.error}")
         else:
             lines.extend(
-                _markdown_table(
+                markdown_table(
                     list(_COLUMNS),
                     [
-                        _markdown_row_values(
+                        markdown_row_values(
                             row,
                             inventory.sha,
                             cluster.value_file_paths.get(
@@ -2050,11 +2050,11 @@ def _render_summary_markdown(inventory: ChartInventory) -> str:
     if not inventory.clusters and inventory.hidden_clusters:
         return _no_deployment_clusters_line(inventory) + "\n"
     lines: list[str] = []
-    for table in _summary_tables(inventory):
+    for table in summary_tables(inventory):
         lines.append(f"## {table.name}")
         lines.append("")
         lines.extend(
-            _markdown_table(
+            markdown_table(
                 [str(column) for column in table.columns],
                 [
                     _summary_row(table, row)
@@ -2099,7 +2099,7 @@ def _render_summary_json(inventory: ChartInventory) -> str:
         "Charts not deployed by GitOps": "charts_not_deployed",
     }
     tables: dict[str, Any] = {}
-    for table in _summary_tables(inventory):
+    for table in summary_tables(inventory):
         tables[keys[table.name]] = {
             "name": table.name,
             "columns": list(table.columns),
@@ -2146,14 +2146,11 @@ def render_chart_inventory(
     """Render a chart inventory in the requested view and format."""
 
     if view == "page":
-        from .chart_page import render_chart_page
-
-        if format != "markdown":
-            raise ChartInventoryError(
-                "--view page only supports Markdown output; use "
-                "--format markdown or omit --format"
-            )
-        return render_chart_page(inventory)
+        # Rendered by chart_page.render_chart_page; importing it here would
+        # make charts and chart_page import each other.
+        raise ChartInventoryError(
+            "the page view is rendered by chart_page.render_chart_page"
+        )
     if view == "summary":
         if format == "json":
             return _render_summary_json(inventory)
