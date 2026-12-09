@@ -92,7 +92,7 @@ class Pr246ReportingTest(unittest.TestCase):
                 self.assertRegex(
                     compact,
                     r"10\.20\.3\.13, 10\.20\.7\.10/32, 129\.10\.5\.101(?:,| and) 129\.10\.5\.102 "
-                    r"are also used by oac-dev-workload0",
+                    r"are also used by oac-dev-infra/oac-dev-workload0",
                 )
 
     def test_gpu_advisory_is_an_action_with_label_and_host_count(self) -> None:

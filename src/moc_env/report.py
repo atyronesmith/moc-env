@@ -1010,7 +1010,15 @@ def _action_evidence(check: dict[str, Any], report: dict[str, Any]) -> str:
     if check.get("id") == "workload.address_uniqueness":
         duplicates = (check.get("missing") or {}).get("duplicates") or check.get("actual") or {}
         addresses = ", ".join(duplicates)
-        current = report.get("environment", {}).get("workload_clusters") or []
+        environment = report.get("environment", {})
+        workloads = environment.get("workload_clusters") or []
+        infra_cluster = environment.get("infra_cluster")
+        # Address usage is keyed hub/workload, so the exclusion must be too.
+        current = (
+            {f"{infra_cluster}/{workload}" for workload in workloads}
+            if infra_cluster
+            else set(workloads)
+        )
         clusters = sorted({cluster for uses in duplicates.values() for cluster, _ in uses if cluster not in current})
         return f"{addresses} are also used by {', '.join(clusters)}; expected addresses unique to this cluster."
     if check.get("id") == "workload.kubevirt_infrastructure_cluster":

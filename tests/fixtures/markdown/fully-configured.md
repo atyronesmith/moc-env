@@ -552,10 +552,10 @@ Not verified: Addresses are compared as strings, so equivalent CIDR and bare-IP 
 
 | Field | Expected | Observed |
 |---|---|---|
-| `bu-ist-demo-workload0 services.APIServer.ipAddress 10.20.26.10` | `used by no other cluster` | `none` |
-| `bu-ist-demo-workload0 ingress.poolAddress 10.20.28.10` | `used by no other cluster` | `none` |
-| `bu-ist-demo-workload0 services.APIServer.externalIpAddress 10.20.29.10` | `used by no other cluster` | `none` |
-| `bu-ist-demo-workload0 ingress.externalIpAddress 10.20.29.11` | `used by no other cluster` | `none` |
+| `bu-ist-demo-infra/bu-ist-demo-workload0 services.APIServer.ipAddress 10.20.26.10` | `used by no other cluster` | `none` |
+| `bu-ist-demo-infra/bu-ist-demo-workload0 ingress.poolAddress 10.20.28.10` | `used by no other cluster` | `none` |
+| `bu-ist-demo-infra/bu-ist-demo-workload0 services.APIServer.externalIpAddress 10.20.29.10` | `used by no other cluster` | `none` |
+| `bu-ist-demo-infra/bu-ist-demo-workload0 ingress.externalIpAddress 10.20.29.11` | `used by no other cluster` | `none` |
 
 </details>
 
