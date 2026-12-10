@@ -5,7 +5,8 @@ Status: Draft, proposed 2026-12-07.
 Related:
 
 - [ops-docs PR #61: Separate hub configuration from oac-apps](https://github.com/CCI-MOC/ops-docs/pull/61)
-- [OAC production bring-up reconstruction](2026-12-06-oac-prod-bringup-reconstruction.md)
+- OAC production bring-up reconstruction — moved to the `fcto-work` knowledge base
+  (`topics/open-accelerator/artifacts/2026-12-06-oac-prod-bringup-reconstruction.md`)
 - [Hub cluster terminology](../hub-cluster-terminology.md)
 - [Current oac-prod InfraCluster export](../../desired-state/infra-clusters/oac-prod-infra.yaml)
 - [Current oac-prod WorkloadCluster export](../../desired-state/workload-clusters/oac-prod-workload0.yaml)
