@@ -1327,11 +1327,11 @@ def _status_command(report: dict[str, Any], suffix: str) -> str:
             flags.append(argument)
     suffix = " ".join([*flags, suffix])
     if report.get("scope") == "hub":
-        return f"moc-env status-hub {name} {suffix}".strip()
+        return f"moc-env status {name} --hub {suffix}".strip()
     if report.get("scope") == "workload":
         workload = (report["environment"].get("workload_clusters") or ["workload0"])[0]
         short = workload.removeprefix(f"{name}-")
-        return f"moc-env status-workload {name} --workload {short} {suffix}".strip()
+        return f"moc-env status {name} --workload {short} {suffix}".strip()
     return f"moc-env status {name} {suffix}".strip()
 
 

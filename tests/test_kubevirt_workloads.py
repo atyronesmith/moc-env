@@ -477,7 +477,7 @@ class KubeVirtWorkloadTest(unittest.TestCase):
             self.run_cli(
                 client,
                 [
-                    "status-workload",
+                    "status",
                     ENVIRONMENT,
                     "--workload",
                     GUEST,

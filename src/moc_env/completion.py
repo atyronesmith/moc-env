@@ -17,8 +17,6 @@ COMMANDS = (
     "diff",
     "list",
     "status",
-    "status-hub",
-    "status-workload",
 )
 
 COMMAND_DESCRIPTIONS = {
@@ -28,8 +26,6 @@ COMMAND_DESCRIPTIONS = {
     "status": "report combined hub and workload repository status",
     "charts": "print the charts each cluster receives from oac-apps",
     "diff": "compare repository status for two environments",
-    "status-hub": "report hub-cluster repository status",
-    "status-workload": "report workload-cluster repository status",
     "completion": "print a Bash or Zsh completion script",
 }
 

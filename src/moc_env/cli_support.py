@@ -17,12 +17,15 @@ from .credentials import (
     load_credential_environment_file,
 )
 from .checks import Clock, StatusChecker
-from .completion import mark_environment_argument, mark_file_argument
+from .completion import mark_environment_argument, mark_file_argument, mark_workload_argument
 from .diff_observed import hosted_dns_facts
 from .github import GitHubClient
 from .model import Environment
 from .registry import EnvironmentRegistry
 from .report import build_environment_diff, render_diff_markdown, render_diff_text, render_json
+
+
+ALL_WORKLOADS = "*"
 
 
 def add_credential_arguments(parser: argparse.ArgumentParser) -> None:
@@ -123,6 +126,17 @@ def configure_status(parser: argparse.ArgumentParser) -> None:
         )
     )
     parser.add_argument("--issue", type=int, help="MOC-issues number; overrides the packaged environment registry")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--hub", action="store_true", help="Report only the hub-cluster checks")
+    mark_workload_argument(
+        scope.add_argument(
+            "--workload",
+            nargs="?",
+            const=ALL_WORKLOADS,
+            metavar="NAME",
+            help="Report only workload-cluster checks; name one workload, such as workload1, or omit NAME for all",
+        )
+    )
     add_format_argument(parser)
     pull_requests = parser.add_mutually_exclusive_group()
     pull_requests.add_argument("--no-prs", action="store_true", help="Do not inspect pull requests")

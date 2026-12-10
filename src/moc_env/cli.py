@@ -53,6 +53,7 @@ from .report import (
     report_text_width,
 )
 from .cli_support import (
+    ALL_WORKLOADS,
     ProgressReporter,
     _print_unauthenticated_warning,
     add_credential_arguments,
@@ -170,8 +171,6 @@ def _build_parser() -> argparse.ArgumentParser:
         "verify-live": ("Compare repository declarations with an offline live snapshot", configure_verify, verify_handler),
         "status": ("Report combined hub and workload repository configuration state", _configure_status, _status_handler),
         "diff": ("Compare repository configuration state for two environments", configure_diff, _diff_handler),
-        "status-hub": ("Report hub-cluster repository configuration state", _configure_status, _status_handler),
-        "status-workload": ("Report workload-cluster repository configuration state", _configure_status, _status_handler),
         "charts": ("Print which charts each hub and workload cluster receives from oac-apps", _configure_charts, _charts_handler),
         "list": ("List environment names that can be passed to moc-env", _configure_list, _list_handler),
         "completion": ("Print a bash or zsh completion script", _configure_completion, _completion_handler),
@@ -179,10 +178,6 @@ def _build_parser() -> argparse.ArgumentParser:
     for name, (description, configure, handler) in commands.items():
         command_parser = subparsers.add_parser(name, description=description, help=description)
         configure(command_parser)
-        if name == "status-workload":
-            mark_workload_argument(
-                command_parser.add_argument("--workload", help="Workload name, such as workload1 or oac-dev-workload1")
-            )
         command_parser.set_defaults(handler=handler)
     return parser
 
@@ -383,7 +378,7 @@ def _status_handler(
             print_unknown_environment(args.environment, known_names)
             return 2
     selected_workload = None
-    if getattr(args, "workload", None) is not None:
+    if args.workload not in (None, ALL_WORKLOADS):
         try:
             selected_workload = resolve_workload_argument(args.environment, args.workload, workload_clusters)
         except ValueError:
@@ -400,12 +395,12 @@ def _status_handler(
         clock=clock,
     )
     try:
-        if args.command == "status":
-            report = checker.run(environment)
-        elif args.command == "status-hub":
+        if args.hub:
             report = checker.run_hub(environment)
-        else:
+        elif args.workload is not None:
             report = checker.run_workload(environment, workload=selected_workload)
+        else:
+            report = checker.run(environment)
     except (CredentialError, GitHubError) as exc:
         ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)

@@ -438,7 +438,7 @@ class StatusCheckerTest(unittest.TestCase):
                 "environment": "bu-ist-demo",
                 "cluster": "bu-ist-demo-infra",
                 "type": "hub",
-                "status_command": "moc-env status-hub bu-ist-demo",
+                "status_command": "moc-env status bu-ist-demo --hub",
                 "source_repository": "CCI-MOC/oac-infra",
                 "source_path": "hub-images/inventory.yml",
             },
@@ -450,7 +450,7 @@ class StatusCheckerTest(unittest.TestCase):
                 "cluster": "bu-ist-demo-workload0",
                 "type": "workload",
                 "status_command": (
-                    "moc-env status-workload bu-ist-demo --workload workload0"
+                    "moc-env status bu-ist-demo --workload workload0"
                 ),
                 "source_repository": "CCI-MOC/oac-infra",
                 "source_path": "infra/inventory/00hosts.yaml",

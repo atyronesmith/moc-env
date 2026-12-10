@@ -189,8 +189,8 @@ def list_environments(
         workload_clusters = discover_workload_clusters(
             client, Environment(base_name), all_clusters
         )
-        hub_status_command = f"moc-env status-hub {base_name}"
-        workload_status_command = f"moc-env status-workload {base_name}"
+        hub_status_command = f"moc-env status {base_name} --hub"
+        workload_status_command = f"moc-env status {base_name}"
         clusters.append(
             {
                 "environment": base_name,

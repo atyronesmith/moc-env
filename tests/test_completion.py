@@ -214,9 +214,10 @@ zpty -d child
             "--offline",
             "--refresh",
             "--output",
+            "--hub",
+            "--workload",
         ):
             self.assertIn(option, options)
-        self.assertNotIn("--workload", options)
 
     def test_hidden_completion_lists_option_choices(self) -> None:
         exit_code, stdout, _ = self.run_cli(
@@ -288,7 +289,7 @@ zpty -d child
                     (
                         [
                             "__complete-option",
-                            "status-workload",
+                            "status",
                             "--workload",
                             "bu-ist-",
                         ],
@@ -354,8 +355,7 @@ zpty -d child
                 self.assertIn("__complete-positional", stdout)
                 self.assertIn("charts", stdout)
                 self.assertIn("status", stdout)
-                self.assertIn("status-hub", stdout)
-                self.assertIn("status-workload", stdout)
+                self.assertIn("status", stdout)
                 self.assertIn("uv run moc-env", stdout)
                 self.assertIn("MOC_ENV_COMPLETION_COMMAND", stdout)
                 self.assertIn("__complete-options", stdout)
@@ -379,8 +379,7 @@ zpty -d child
 
                 script = self.run_cli(["completion", "bash"])[1]
                 for words, cword, expected in (
-                    ("moc-env status-", 1, "status-hub\nstatus-workload\n"),
-                    ("moc-env status-hub bu-ist-", 2, "bu-ist-demo\n"),
+                    ("moc-env status --hub bu-ist-", 3, "bu-ist-demo\n"),
                     ("moc-env status --for", 2, "--format\n"),
                     ("moc-env status --format ", 3, "text\njson\nmarkdown\n"),
                     ("moc-env diff bu-ist-", 2, "bu-ist-demo\n"),

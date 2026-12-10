@@ -59,9 +59,9 @@ class CliDispatchTest(unittest.TestCase):
         exit_code, stdout, stderr = self.run_cli(["list"])
         self.assertEqual(exit_code, 0)
         self.assertIn("bu-ist-demo", stdout)
-        self.assertIn("moc-env status-hub bu-ist-demo", stdout)
+        self.assertIn("moc-env status bu-ist-demo --hub", stdout)
         self.assertIn(
-            "moc-env status-workload bu-ist-demo --workload workload0",
+            "moc-env status bu-ist-demo --workload workload0",
             stdout,
         )
         self.assertIn("Estimated access (derived from repository values)", stdout)
@@ -236,8 +236,8 @@ class CliDispatchTest(unittest.TestCase):
         self.assertIn("Commands:", rendered)
         for command in (
             "status",
-            "status-hub",
-            "status-workload",
+            "charts",
+            "diff",
             "list",
             "completion",
         ):
@@ -252,8 +252,7 @@ class CliDispatchTest(unittest.TestCase):
                 self.assertEqual(exit_code, 0)
                 self.assertIn("Commands:", stdout)
                 self.assertIn("status", stdout)
-                self.assertIn("status-hub", stdout)
-                self.assertIn("status-workload", stdout)
+                self.assertIn("status", stdout)
                 self.assertEqual(stderr, "")
 
     def test_environment_without_command_is_rejected(self) -> None:
@@ -317,7 +316,7 @@ class CliDispatchTest(unittest.TestCase):
         row = next(item for item in rows if item["cluster"] == "oac-dev-workload1")
         self.assertEqual(
             row["status_command"],
-            "moc-env status-workload oac-dev --workload workload1",
+            "moc-env status oac-dev --workload workload1",
         )
 
     def test_no_auth_forces_unauthenticated_resolution(self) -> None:
@@ -450,7 +449,7 @@ class CliDispatchTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         self.assertIn("bu-ist-demo", stdout)
-        self.assertIn("moc-env status-hub bu-ist-demo", stdout)
+        self.assertIn("moc-env status bu-ist-demo --hub", stdout)
         self.assertEqual(stderr, "")
 
     def test_text_golden_files(self) -> None:
@@ -539,7 +538,7 @@ class CliDispatchTest(unittest.TestCase):
 
     def test_hub_status_json_dispatch(self) -> None:
         exit_code, stdout, _ = self.run_cli(
-            ["status-hub", "bu-ist-demo", "--format", "json", "--no-prs"]
+            ["status", "bu-ist-demo", "--hub", "--format", "json", "--no-prs"]
         )
         self.assertEqual(exit_code, 0)
         report = json.loads(stdout)
@@ -595,8 +594,9 @@ class CliDispatchTest(unittest.TestCase):
     def test_work_status_text_dispatch(self) -> None:
         exit_code, stdout, stderr = self.run_cli(
             [
-                "status-workload",
+                "status",
                 "bu-ist-demo",
+                "--workload",
                 "--format",
                 "text",
                 "--no-prs",
@@ -766,7 +766,7 @@ class CliDispatchTest(unittest.TestCase):
             with self.subTest(workload=workload):
                 exit_code, stdout, _ = self.run_cli(
                     [
-                        "status-workload",
+                        "status",
                         "oac-dev",
                         "--workload",
                         workload,
