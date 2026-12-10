@@ -385,104 +385,6 @@ def _undeployed_chart_data(
     return tuple(rows), library
 
 
-def _hub_literal_lists(
-    tree: dict[str, Any], read: feature_charts.TextReader
-) -> list[dict[str, Any]]:
-    """Return hub templates that install one literal chart."""
-
-    items: list[dict[str, Any]] = []
-    for path in _application_set_files(tree, HUB_TEMPLATES_PREFIX):
-        text, _error = read(path)
-        if text is None:
-            continue
-        stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
-        parsed = feature_charts.parse_application_set(text, stem)
-        if parsed.literal_chart is None:
-            continue
-        items.append(
-            {
-                "chart": parsed.literal_chart,
-                "application_set": feature_charts.application_set_name(
-                    text, stem
-                ),
-                "gate_path": _files_gate_path(text),
-            }
-        )
-    return items
-
-
-def _files_gate_path(text: str) -> str | None:
-    """Return a git files-generator path that depends on ``$hub``."""
-
-    in_files = False
-    files_indent = 0
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip())
-        if stripped.startswith("files:"):
-            in_files = True
-            files_indent = indent
-            continue
-        if in_files:
-            if indent <= files_indent:
-                in_files = False
-                continue
-            if stripped.startswith("- path:"):
-                value = stripped.split("path:", 1)[1].strip().strip("'\"")
-                if "{{ $hub }}" in value or "{{$hub}}" in value:
-                    return value
-    return None
-
-
-def _drop_in_names(
-    tree: dict[str, Any], hubs: Sequence[str] = ()
-) -> tuple[str, ...]:
-    """Return every Application manifest name dropped under apps/<hub>/."""
-
-    names: set[str] = set()
-    selected = set(hubs)
-    for path in tree:
-        parts = path.split("/")
-        if (
-            len(parts) == 3
-            and parts[0] == "apps"
-            and parts[2]
-            and (not selected or parts[1] in selected)
-        ):
-            names.add(parts[2].rsplit(".", 1)[0])
-    return tuple(sorted(names))
-
-
-def _application_set_charts(
-    application_set: feature_charts.ApplicationSet,
-    generator: feature_charts.ApplicationSetGenerator,
-) -> tuple[str, ...]:
-    charts = list(generator.components)
-    if application_set.literal_chart:
-        charts.append(application_set.literal_chart)
-    return tuple(dict.fromkeys(charts))
-
-
-def source_line(
-    ref: str,
-    sha: str,
-    *,
-    commit_unknown: bool = False,
-    dirty: bool = False,
-    source_label: str | None = None,
-) -> str:
-    """Render the source sentence shared with the other chart views."""
-
-    commit = "commit unknown" if commit_unknown else sha[:7]
-    source = source_label or ref
-    line = f"Source: {OAC_APPS_REPOSITORY} @ {source} ({commit})."
-    if dirty:
-        line += " The local checkout has uncommitted changes."
-    return line + FOOTER_SUFFIX
-
-
 def _row(
     tree: dict[str, Any],
     hub: str,
@@ -1180,15 +1082,6 @@ def _override_markdown_values(
     ]
 
 
-def _override_text_table(rows: Sequence[dict[str, Any]]) -> list[str]:
-    return render_text_table(
-        _OVERRIDE_COLUMNS,
-        [_override_values(row) for row in rows],
-        indent=4,
-        max_width=120,
-    )
-
-
 def _cluster_override_summary(cluster: ChartCluster) -> list[str]:
     no_overrides = [
         str(entry["chart"]) for entry in cluster.override_charts if not entry["overrides"]
@@ -1623,16 +1516,6 @@ def _summary_row(table: SummaryTable, row: tuple[Any, ...]) -> list[str]:
         summary_cell(value, table.extras.get(str(row[0])) if index == 1 else None)
         for index, value in enumerate(row)
     ]
-
-
-def _summary_text_table(table: SummaryTable) -> list[str]:
-    headers = [str(column) for column in table.columns]
-    return render_text_table(
-        headers,
-        [_summary_row(table, row) for row in table.rows],
-        center_values=frozenset({"x"}),
-        max_width=120,
-    )
 
 
 def _inventory_notes(inventory: ChartInventory) -> list[str]:

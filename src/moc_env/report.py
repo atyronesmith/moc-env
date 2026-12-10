@@ -86,16 +86,6 @@ class MarkdownCell(str):
     """A pre-rendered Markdown table cell that must not be escaped again."""
 
 
-def _value(value: Any) -> str:
-    if value is None:
-        return "-"
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, sort_keys=True, separators=(",", ":"))
-    return str(value)
-
-
 def _markdown_inline(value: Any) -> str:
     """Render a compact, human-readable Markdown table cell."""
 
@@ -188,26 +178,6 @@ def _host_table(check: dict[str, Any], evidence: dict[str, Any]) -> list[str]:
     ]
 
 
-def _path_table(check: dict[str, Any], evidence: dict[str, Any]) -> list[str]:
-    expected_paths = evidence.get("expected_paths")
-    found_paths = evidence.get("paths")
-    if not isinstance(expected_paths, list) or not expected_paths:
-        return []
-    found = set(found_paths or [])
-    rows = [
-        [
-            _linked_code(path, _path_url(check, path)),
-            "present" if path in found else "missing",
-        ]
-        for path in expected_paths
-    ]
-    return [
-        "**Expected paths**",
-        "",
-        *markdown_table(["Path", "Status"], rows),
-    ]
-
-
 def _path_url(check: dict[str, Any], path: str, report: dict[str, Any] | None = None) -> str | None:
     evidence = check.get("evidence") or {}
     if path in set(evidence.get("paths") or []):
@@ -253,325 +223,6 @@ def _nearest_existing_parent_url(
     return f"https://github.com/{repository}/tree/{ref}"
 
 
-def _field_table(check: dict[str, Any], evidence: dict[str, Any]) -> list[str]:
-    expected_fields = check.get("expected")
-    values = evidence.get("values")
-    declarations = evidence.get("declarations")
-    if isinstance(declarations, dict):
-        values = declarations
-    if (
-        not isinstance(expected_fields, list)
-        or not expected_fields
-        or not isinstance(values, dict)
-    ):
-        return []
-    rows = [
-        [
-            field,
-            "Present" if values.get(field) not in (None, False) else "Missing",
-            values.get(field),
-        ]
-        for field in expected_fields
-    ]
-    return [
-        "**Expected fields**",
-        "",
-        *markdown_table(["Expected field", "Status", "Observed value"], rows),
-    ]
-
-
-def _source_value_table(check: dict[str, Any], evidence: dict[str, Any]) -> list[str]:
-    client = evidence.get("client")
-    if not isinstance(client, dict):
-        return []
-    rows: list[list[Any]] = []
-    for field, source_value in client.items():
-        if not isinstance(source_value, dict):
-            continue
-        provenance = source_value.get("provenance", {})
-        source_url = _github_location(
-            provenance.get("repository"),
-            provenance.get("path"),
-            provenance.get("ref"),
-        )
-        rows.append(
-            [
-                field,
-                source_value.get("value"),
-                source_value.get("confidence"),
-                _linked_code(
-                    f"{provenance.get('repository', '—')} / "
-                    f"{provenance.get('path', '—')} @ {provenance.get('ref', '—')}"
-                    if not source_url
-                    else f"{provenance.get('repository')} / {provenance.get('path')}",
-                    source_url,
-                ),
-            ]
-        )
-    if not rows:
-        return []
-    return [
-        "**Observed declarations**",
-        "",
-        *markdown_table(["Field", "Value", "Confidence", "Source"], rows),
-    ]
-
-
-def _text_value(value: Any, indent: int) -> str:
-    if value is None:
-        return "-"
-    if not isinstance(value, (dict, list)):
-        return str(value)
-
-    rendered = json.dumps(value, indent=2, sort_keys=True)
-    lines = rendered.splitlines()
-    if len(lines) <= 1:
-        return rendered
-    continuation = " " * indent
-    return "\n".join([lines[0], *(continuation + line for line in lines[1:])])
-
-
-def _scalar_text(value: Any) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
-
-
-def _state(state: str) -> str:
-    return f"{_symbol(state)} {state}"
-
-
-def _path_checklist(check: dict[str, Any]) -> list[str] | None:
-    evidence = check.get("evidence") or {}
-    expected_paths = evidence.get("expected_paths")
-    found_paths = set(evidence.get("paths") or [])
-    if not isinstance(expected_paths, list) or not expected_paths:
-        return None
-
-    width = max(len(path) for path in expected_paths) + 2
-    lines = ["  Expected paths:"]
-    present_count = 0
-    for path in expected_paths:
-        present = path in found_paths
-        present_count += int(present)
-        symbol = "OK" if present else "MISSING"
-        lines.append(f"    {path:<{width}} {symbol}")
-    lines.append(
-        f"  Result:       {present_count} of {len(expected_paths)} expected paths present"
-    )
-    return lines
-
-
-def _field_value_checklist(check: dict[str, Any]) -> list[str] | None:
-    """Render expected fields and their present values or MISSING."""
-    expected_fields = check.get("expected")
-    evidence = check.get("evidence") or {}
-    values = evidence.get("values")
-    if (
-        values is None
-        and isinstance(expected_fields, list)
-        and expected_fields
-        and all(isinstance(field, str) for field in expected_fields)
-        and isinstance(evidence, dict)
-        and all(field in evidence for field in expected_fields)
-        and all(isinstance(evidence[field], bool) for field in expected_fields)
-    ):
-        values = {field: "present" if evidence[field] else None for field in expected_fields}
-    if (
-        not isinstance(expected_fields, list)
-        or not expected_fields
-        or not all(isinstance(field, str) for field in expected_fields)
-        or not isinstance(values, dict)
-    ):
-        return None
-
-    rendered_values: list[str] = []
-    present_count = 0
-    for field in expected_fields:
-        value = values.get(field)
-        if value is None:
-            rendered_values.append("MISSING")
-            continue
-        if isinstance(value, bool):
-            rendered_value = _scalar_text(value)
-        elif isinstance(value, (dict, list)):
-            rendered_value = json.dumps(value, sort_keys=True, separators=(",", ":"))
-        else:
-            rendered_value = _scalar_text(value)
-        rendered_values.append(rendered_value)
-        present_count += 1
-
-    field_width = max(len(field) for field in expected_fields) + 2
-    value_width = max(len(value) for value in rendered_values) + 2
-    lines = ["  Expected fields:"]
-    for field, rendered_value in zip(expected_fields, rendered_values):
-        lines.append(f"    {field:<{field_width}} {rendered_value:>{value_width}}")
-    lines.append(
-        f"  Result:       {present_count} of {len(expected_fields)} expected fields present"
-    )
-    return lines
-
-
-def _oidc_field_table(check: dict[str, Any]) -> list[str] | None:
-    if check.get("id") != "hub.oidc_client":
-        return None
-    evidence = check.get("evidence") or {}
-    fields = evidence.get("fields")
-    if not isinstance(fields, dict):
-        return None
-
-    rows = [
-        (field, result.get("expected"), result.get("observed"))
-        for field, result in fields.items()
-        if isinstance(result, dict)
-    ]
-    if not rows:
-        return None
-    return [
-        "  Keycloak OIDC fields:",
-        *_text_table(["Field", "Expected", "Observed"], rows),
-    ]
-
-
-def _mapping_summary(check: dict[str, Any]) -> list[str] | None:
-    """Render present and missing scalar fields without duplicate JSON."""
-    present = check.get("present")
-    missing = check.get("missing")
-    if not isinstance(present, dict) or not present:
-        return None
-    if any(isinstance(value, dict) for value in present.values()):
-        return None
-
-    lines: list[str] = []
-    present_items = [
-        (str(field), "MISSING" if value is None else _inline_value(value))
-        for field, value in present.items()
-    ]
-    field_width = max(len(field) for field, _ in present_items) + 2
-    value_width = max(len(value) for _, value in present_items) + 2
-    lines.append("  Fields:")
-    lines.extend(
-        f"    {field:<{field_width}} {value:>{value_width}}"
-        for field, value in present_items
-    )
-
-    if isinstance(missing, dict) and missing:
-        missing_fields = [str(field) for field in missing]
-        missing_width = max(len(field) for field in missing_fields) + 2
-        lines.append("  Missing fields:")
-        lines.extend(
-            f"    {field:<{missing_width}} {'MISSING':>{value_width}}"
-            for field in missing_fields
-        )
-    return lines
-
-
-def _inline_value(value: Any) -> str:
-    if isinstance(value, bool):
-        return str(value)
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, sort_keys=True, separators=(",", ":"))
-    return str(value)
-
-
-def _path_scope_summary(check: dict[str, Any]) -> list[str] | None:
-    """Summarize open-ended path-scope checks without repeating count objects."""
-    actual = check.get("actual")
-    evidence = check.get("evidence") or {}
-    if (
-        check.get("expected") != "At least one matching path"
-        or not isinstance(actual, dict)
-        or not isinstance(actual.get("matched_file_count"), int)
-    ):
-        return None
-
-    lines: list[str] = []
-    found_paths = evidence.get("paths")
-    if isinstance(found_paths, list) and found_paths:
-        lines.append("  Matching paths:")
-        lines.extend(f"    {path}" for path in found_paths)
-    lines.append(
-        f"  Result:       {actual['matched_file_count']} matching paths; "
-        "expected at least one"
-    )
-    return lines
-
-
-def _pull_request_count_summary(check: dict[str, Any]) -> list[str] | None:
-    """Render open pull-request counts without historical PR totals."""
-    actual = check.get("actual")
-    required = {
-        "matching_pr_count",
-        "open_count",
-    }
-    if not isinstance(actual, dict) or not required.issubset(actual):
-        return None
-
-    counts = [
-        ("Matching PRs", actual["matching_pr_count"]),
-        ("Open PRs", actual["open_count"]),
-    ]
-    repository_counts = actual.get("repository_counts")
-    label_width = max(len(label) for label, _ in counts) + 2
-    value_width = max(len(str(value)) for _, value in counts) + 2
-    lines = ["  Pull request counts:"]
-    lines.extend(
-        f"    {label:<{label_width}} {str(value):>{value_width}}"
-        for label, value in counts
-    )
-    if isinstance(repository_counts, dict) and repository_counts:
-        lines.append("  Pull requests by repository:")
-        lines.extend(
-            f"    {repository}: {count}"
-            for repository, count in sorted(repository_counts.items())
-        )
-    return lines
-
-
-def _agent_label_inputs_table(check: dict[str, Any]) -> list[str] | None:
-    evidence = check.get("evidence") or {}
-    rows = evidence.get("agent_label_hosts")
-    if check.get("id") not in AGENT_LABEL_INPUT_CHECKS or not isinstance(rows, list):
-        return None
-
-    def display(value: Any) -> str:
-        return "MISSING" if value is None else str(value)
-
-    rendered = [
-        (
-            display(row.get("host")),
-            display(row.get("bm_management")),
-            display(row.get("mac_addr")),
-            display(row.get("resource_class")),
-        )
-        for row in rows
-        if isinstance(row, dict)
-    ]
-    if not rendered:
-        return []
-    return [
-        "  Agent label inputs:",
-        *_text_table(
-            ["Host", "bm_management", "mac_addr", "resource_class"], rendered
-        ),
-    ]
-
-
-def _structured_summary(check: dict[str, Any]) -> list[str] | None:
-    """Route a check to the most specific compact text renderer."""
-    return (
-        _oidc_field_table(check)
-        or
-        _agent_label_inputs_table(check)
-        or
-        _path_checklist(check)
-        or _field_value_checklist(check)
-        or _path_scope_summary(check)
-        or _pull_request_count_summary(check)
-        or _mapping_summary(check)
-    )
-
-
 def _feature_chart_text_table(check: dict[str, Any]) -> list[str]:
     evidence = check.get("evidence") or {}
     rows = evidence.get("charts")
@@ -606,15 +257,6 @@ def _feature_chart_text_table(check: dict[str, Any]) -> list[str]:
     return ["  Received charts:", *_text_table(list(headers), rendered)]
 
 
-def _followup_gap(check: dict[str, Any]) -> str:
-    if check["state"] == "pr_open":
-        return "Merge or close the relevant open pull request."
-    missing = check.get("missing")
-    if missing is None:
-        return "Resolve the missing or partial configuration."
-    return _text_value(missing, 4)
-
-
 def _scope_title(scope: str) -> str:
     titles = {
         "environment": "Environment configuration status",
@@ -622,28 +264,6 @@ def _scope_title(scope: str) -> str:
         "workload": "Workload environment configuration status",
     }
     return titles.get(scope, f"{scope.title()} environment configuration status")
-
-
-def _metadata_header_lines(report: dict[str, Any]) -> list[str]:
-    metadata = report.get("metadata")
-    if not isinstance(metadata, dict):
-        return []
-    sources = " ".join(
-        f"{source['repository']}@{source['sha'][:7]}"
-        for source in metadata.get("sources", [])
-    )
-    non_main_refs = [
-        f"{source['repository']}@{source['ref']}"
-        for source in metadata.get("sources", [])
-        if source.get("ref") != "main"
-    ]
-    lines = [
-        f"Generated: {metadata['generated_at']}",
-        f"Sources: {sources or '-'}",
-    ]
-    if non_main_refs:
-        lines.append(f"Non-main refs: {', '.join(non_main_refs)}")
-    return lines
 
 
 def _symbol(state: str) -> str:
@@ -1335,36 +955,11 @@ def _status_command(report: dict[str, Any], suffix: str) -> str:
     return f"moc-env status {name} {suffix}".strip()
 
 
-def _source_line(report: dict[str, Any]) -> str:
-    metadata = report.get("metadata") or {}
-    parts = []
-    for source in metadata.get("sources", []):
-        label = f"{source['repository'].removeprefix('CCI-MOC/')}@{source['sha'][:7]}"
-        if source.get("ref") != "main":
-            label += f"@{source['ref']}"
-        parts.append(label)
-    sources = "  ".join(parts)
-    issue = next((check for check in report["checks"] if check["id"] == "request.issue"), None)
-    if issue:
-        number = report["environment"].get("issue_number")
-        state = issue.get("actual")
-        sources += f"  issue #{number} ({state})"
-    return sources or "-"
-
-
 def _detail_url(check: dict[str, Any]) -> str | None:
     if check.get("state") not in {"missing", "unknown"} or "/" not in check["path"]:
         return check.get("url")
     parent = check["path"].rsplit("/", 1)[0]
     return f"https://github.com/{check['repository']}/tree/{check['ref']}/{parent}"
-
-
-def _plain_rows(value: Any) -> list[tuple[str, str]]:
-    if isinstance(value, dict):
-        return [(str(key), _value(item)) for key, item in value.items()]
-    if isinstance(value, list):
-        return [(f"[{index}]", _value(item)) for index, item in enumerate(value)]
-    return [("value", _value(value))]
 
 
 def _plain_value(value: Any) -> str:
@@ -1932,27 +1527,6 @@ def render_text(
     return "\n".join(line.rstrip() for line in lines).rstrip() + "\n"
 
 
-def _oidc_markdown_table(check: dict[str, Any]) -> list[str] | None:
-    if check.get("id") != "hub.oidc_client":
-        return None
-    evidence = check.get("evidence") or {}
-    fields = evidence.get("fields")
-    if not isinstance(fields, dict):
-        return None
-    rows = [
-        [field, result.get("expected"), result.get("observed")]
-        for field, result in fields.items()
-        if isinstance(result, dict)
-    ]
-    if not rows:
-        return None
-    return [
-        "**Keycloak OIDC fields**",
-        "",
-        *markdown_table(["Field", "Expected", "Observed"], rows),
-    ]
-
-
 def _agent_label_markdown_table(check: dict[str, Any]) -> list[str] | None:
     evidence = check.get("evidence") or {}
     rows = evidence.get("agent_label_hosts")
@@ -2190,18 +1764,6 @@ def _markdown_check_url(report: dict[str, Any], check: dict[str, Any]) -> str | 
     return check.get("url") or _github_location(
         check.get("repository"), check.get("path"), check.get("ref")
     )
-
-
-def _identity_link(value: Any, url: str | None) -> str:
-    rendered = f"`{value}`"
-    return f"[{rendered}]({url})" if url else rendered
-
-
-def _identity_source_url(report: dict[str, Any], check_name: str) -> str | None:
-    for check in report.get("checks", []):
-        if check.get("check") == check_name:
-            return check.get("url")
-    return None
 
 
 def _markdown_verdict(report: dict[str, Any]) -> str:

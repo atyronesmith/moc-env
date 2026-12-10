@@ -77,22 +77,6 @@ _add_output = add_output
 _configure_status = configure_status
 
 
-def _add_report_arguments(
-    parser: argparse.ArgumentParser,
-    *,
-    no_prs: bool = False,
-    credentials: bool = False,
-    output_help: str = "Write the report to this file instead of stdout",
-    formats: tuple[str, ...] = ("text", "json", "markdown"),
-) -> None:
-    add_format_argument(parser, formats)
-    _add_output(parser, output_help, infers_format=True)
-    if no_prs:
-        parser.add_argument("--no-prs", action="store_true", help="Do not inspect pull requests")
-    if credentials:
-        _add_credential_arguments(parser)
-
-
 def _configure_list(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--format", choices=("text", "json"), default="text", help="Output format")
     _add_credential_arguments(parser)
@@ -184,12 +168,6 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def build_parser() -> argparse.ArgumentParser:
     return _build_parser()
-
-
-def build_list_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="moc-env list", description="List environment names that can be passed to moc-env")
-    _configure_list(parser)
-    return parser
 
 
 def _resolve_github_token(args: argparse.Namespace) -> str | None:

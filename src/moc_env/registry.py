@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fnmatch
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -193,15 +192,6 @@ class EnvironmentRegistry:
         """Whether the group is known to have no boot_image_url by design."""
 
         return bool(ansible_group) and ansible_group in self.boot_image_exempt_groups
-
-    def is_deployment_hub(self, hub: str) -> bool:
-        """Return whether a hub name matches a configured deployment pattern."""
-
-        return any(
-            fnmatch.fnmatchcase(hub, pattern)
-            for pattern in self.deployment_hub_patterns
-        )
-
 
 def _cluster_scope(value: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
     if value is None:
