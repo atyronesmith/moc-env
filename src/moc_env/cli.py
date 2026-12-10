@@ -15,7 +15,7 @@ from .charts import (
     collect_chart_inventory,
     render_chart_inventory,
 )
-from .credentials import CredentialError, CredentialResolver  # noqa: F401
+from .credentials import CredentialError
 from .completion import (
     COMMANDS,
     ENVIRONMENT_COMPLETION,

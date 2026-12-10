@@ -173,8 +173,7 @@ class ReviewRegressionTest(unittest.TestCase):
         with patch.object(cli, "_resolve_github_token", return_value=None), patch("moc_env.github.urlopen", side_effect=response):
             online, _ = run(["status", "bu-ist-demo", "--no-auth"])
             run(["diff", "bu-ist-demo", "bu-ist-demo", "--no-auth"])
-        with (patch.object(cli_support, "load_credential_environment_file", side_effect=AssertionError("offline must not read .env")),
-              patch.object(cli_support, "CredentialResolver", side_effect=AssertionError("offline credentials forbidden")),
+        with (patch.object(cli_support, "resolve_token", side_effect=AssertionError("offline credentials forbidden")),
               patch("moc_env.credentials.subprocess.run", side_effect=AssertionError("offline must not invoke gh or Keychain")),
               patch("moc_env.github.urlopen", side_effect=AssertionError("offline HTTP forbidden")) as http):
             offline, accounting = run(["status", "bu-ist-demo", "--no-auth", "--offline"])
@@ -197,12 +196,7 @@ class ReviewRegressionTest(unittest.TestCase):
         with (
             patch.object(
                 cli_support,
-                "load_credential_environment_file",
-                side_effect=AssertionError("offline must not read .env"),
-            ),
-            patch.object(
-                cli_support,
-                "CredentialResolver",
+                "resolve_token",
                 side_effect=AssertionError("offline credentials forbidden"),
             ),
             patch(

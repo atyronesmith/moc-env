@@ -319,37 +319,6 @@ class CliDispatchTest(unittest.TestCase):
             "moc-env status oac-dev --workload workload1",
         )
 
-    def test_no_auth_forces_unauthenticated_resolution(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            env_file = Path(temporary_directory) / "selectors.env"
-            arguments = cli.build_list_parser().parse_args(
-                ["--no-auth", "--env-file", str(env_file)]
-            )
-            with (
-                patch.dict(os.environ, {"GITHUB_TOKEN": "direct-token-fixture"}),
-                patch.object(
-                    cli,
-                    "CredentialResolver",
-                    side_effect=AssertionError("resolver must not run"),
-                ),
-            ):
-                self.assertIsNone(cli._resolve_github_token(arguments))
-
-    def test_linux_without_token_or_gh_resolves_unauthenticated(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            env_file = Path(temporary_directory) / "selectors.env"
-            arguments = cli.build_list_parser().parse_args(
-                ["--env-file", str(env_file)]
-            )
-            resolver = cli.CredentialResolver(
-                platform="linux", environment={}, gh_executable=None
-            )
-            with (
-                patch.dict(os.environ, {}, clear=True),
-                patch.object(cli_support, "CredentialResolver", return_value=resolver),
-            ):
-                self.assertIsNone(cli._resolve_github_token(arguments))
-
     def test_unauthenticated_list_warns_once_with_remaining_quota(self) -> None:
         class QuotaReportingClient(FakeGitHubClient):
             def get_tree(self, repository: str, ref: str = "main"):
@@ -903,39 +872,6 @@ class CliDispatchTest(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         golden = Path(__file__).parent / "fixtures" / "status-report.json"
         self.assertEqual(stdout, golden.read_text(encoding="utf-8"))
-
-    def test_metadata_command_redacts_credential_values(self) -> None:
-        with patch.dict(os.environ, {"GITHUB_TOKEN": ""}):
-            exit_code, stdout, _ = self.run_cli(
-                [
-                    "status",
-                    "bu-ist-demo",
-                    "--bws-secret-id",
-                    "super-secret-value",
-                    "--bws-secret-id-keychain-service=chain-secret-value",
-                    "--format",
-                    "json",
-                    "--no-prs",
-                ]
-            )
-
-        self.assertEqual(exit_code, 0)
-        self.assertNotIn("super-secret-value", stdout)
-        self.assertNotIn("chain-secret-value", stdout)
-        report = json.loads(stdout)
-        self.assertEqual(
-            report["metadata"]["command"],
-            [
-                "status",
-                "bu-ist-demo",
-                "--bws-secret-id",
-                "<redacted>",
-                "--bws-secret-id-keychain-service=<redacted>",
-                "--format",
-                "json",
-                "--no-prs",
-            ],
-        )
 
     def test_status_markdown_dispatch_and_output_file(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

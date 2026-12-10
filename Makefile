@@ -23,10 +23,7 @@ help: ## Show available targets and common variables
 	@printf '  %-18s %s\n' 'COMPLETION_RC' 'Completion startup file (default: shell rc file)'
 	@printf '  %-18s %s\n' 'ARGS' 'CLI subcommand and arguments, quoted if needed'
 	@printf '  %-18s %s\n' 'SAMPLE_DIR' 'Generated live samples (default: reports/samples)'
-	@printf '\nCredential variables are read directly by the CLI:\n'
-	@printf '  GITHUB_TOKEN, GITHUB_BWS_SECRET_ID, GITHUB_BWS_SECRET_ID_KEYCHAIN_SERVICE,\n'
-	@printf '  GITHUB_BWS_SECRET_ID_KEYCHAIN_ACCOUNT, BWS_ACCESS_TOKEN,\n'
-	@printf '  BWS_ACCESS_TOKEN_KEYCHAIN_SERVICE, BWS_ACCESS_TOKEN_KEYCHAIN_ACCOUNT\n'
+	@printf '\nThe CLI reads GITHUB_TOKEN, then falls back to gh auth token.\n'
 
 setup: ## Install the locked virtual environment
 	$(UV) sync

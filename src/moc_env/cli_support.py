@@ -6,16 +6,10 @@ import argparse
 import difflib
 import shutil
 import sys
-from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
 
-from .credentials import (
-    CredentialError,
-    CredentialResolver,
-    credential_options_from_environment,
-    load_credential_environment_file,
-)
+from .credentials import CredentialError, resolve_token
 from .checks import Clock, StatusChecker
 from .completion import mark_environment_argument, mark_file_argument, mark_workload_argument
 from .diff_observed import hosted_dns_facts
@@ -32,22 +26,6 @@ def add_credential_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--backend", choices=("tarball", "api"), default="tarball",
                         help="Repository reader backend (default: tarball)")
     parser.add_argument("--no-auth", action="store_true", help="Force unauthenticated GitHub access")
-    parser.add_argument("--bws-secret-id", help="Bitwarden Secrets Manager UUID whose key is GITHUB_TOKEN")
-    parser.add_argument(
-        "--bws-secret-id-keychain-service",
-        help="macOS Keychain service containing the Bitwarden secret UUID (default: moc-env-github-token)",
-    )
-    parser.add_argument(
-        "--bws-secret-id-keychain-account",
-        help="macOS Keychain account for the Bitwarden secret UUID (default: current user)",
-    )
-    mark_file_argument(
-        parser.add_argument(
-            "--env-file",
-            default=".env",
-            help="Optional KEY=VALUE file for non-secret credential selectors (default: .env; absent file is ignored)",
-        )
-    )
     parser.add_argument("--timeout", type=float, default=20.0, help="GitHub request timeout in seconds")
     cache_mode = parser.add_mutually_exclusive_group()
     cache_mode.add_argument("--offline", action="store_true", help="Serve GitHub responses only from the local response cache")
@@ -180,12 +158,6 @@ def configure_diff(parser: argparse.ArgumentParser) -> None:
         infers_format=True,
     )
     parser.add_argument("--no-auth", action="store_true", help="Force unauthenticated GitHub access")
-    parser.add_argument("--bws-secret-id", help="Bitwarden Secrets Manager UUID whose key is GITHUB_TOKEN")
-    parser.add_argument("--bws-secret-id-keychain-service", help="macOS Keychain service containing the Bitwarden secret UUID (default: moc-env-github-token)")
-    parser.add_argument("--bws-secret-id-keychain-account", help="macOS Keychain account for the Bitwarden secret UUID (default: current user)")
-    mark_file_argument(
-        parser.add_argument("--env-file", default=".env", help="Optional KEY=VALUE file for non-secret credential selectors (default: .env; absent file is ignored)")
-    )
     parser.add_argument("--timeout", type=float, default=20.0, help="GitHub request timeout in seconds")
     parser.add_argument(
         "--ref",
@@ -334,62 +306,16 @@ def write_output(
     return 0
 
 
-_CREDENTIAL_VALUE_OPTIONS = {"--bws-secret-id", "--bws-secret-id-keychain-service", "--bws-secret-id-keychain-account"}
-
-
 def sanitize_command(arguments: list[str]) -> tuple[str, ...]:
-    """Remove credential values while preserving the command shape."""
-    sanitized: list[str] = []
-    index = 0
-    while index < len(arguments):
-        argument = arguments[index]
-        if argument in _CREDENTIAL_VALUE_OPTIONS:
-            sanitized.append(argument)
-            index += 1
-            if index < len(arguments):
-                sanitized.append("<redacted>")
-                index += 1
-            continue
-        option, separator, _value = argument.partition("=")
-        if separator and option in _CREDENTIAL_VALUE_OPTIONS:
-            sanitized.append(f"{option}=<redacted>")
-        else:
-            sanitized.append(argument)
-        index += 1
-    return tuple(sanitized)
+    """Return the command for report metadata; no option carries a credential."""
+    return tuple(arguments)
 
 
 def resolve_github_token(args: argparse.Namespace) -> str | None:
     if args.no_auth or args.offline:
         return None
     try:
-        credential_environment = load_credential_environment_file(args.env_file)
-        credential_options = credential_options_from_environment(credential_environment)
-    except CredentialError as exc:
-        print(f"moc-env: {exc}", file=sys.stderr)
-        raise SystemExit(2)
-    credential_overrides = {
-        key: value
-        for key, value in {
-            "bws_secret_id": args.bws_secret_id,
-            "bws_secret_id_keychain_service": args.bws_secret_id_keychain_service,
-            "bws_secret_id_keychain_account": args.bws_secret_id_keychain_account,
-        }.items()
-        if value is not None
-    }
-    if credential_overrides:
-        credential_options = replace(credential_options, **credential_overrides)
-    explicit_bitwarden = bool(
-        credential_options.bws_secret_id
-        or credential_environment.get("GITHUB_BWS_SECRET_ID_KEYCHAIN_SERVICE")
-        or credential_environment.get("GITHUB_BWS_SECRET_ID_KEYCHAIN_ACCOUNT")
-        or credential_environment.get("GITHUB_TOKEN_KEYCHAIN_SERVICE")
-        or credential_environment.get("GITHUB_TOKEN_KEYCHAIN_ACCOUNT")
-        or args.bws_secret_id_keychain_service
-        or args.bws_secret_id_keychain_account
-    )
-    try:
-        return CredentialResolver().resolve(credential_options, explicit_bitwarden=explicit_bitwarden)
+        return resolve_token()
     except CredentialError as exc:
         print(f"moc-env: {exc}", file=sys.stderr)
         raise SystemExit(2)
