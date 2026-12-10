@@ -20,7 +20,6 @@ from .charts import (
 from .chart_values import documentation_directory, load_chart_values_manual, render_chart_values_markdown
 from .chart_value_discovery import build_discovery_report, render_discovery_json, render_discovery_markdown, render_discovery_text
 from .credentials import CredentialError, CredentialResolver  # noqa: F401
-from .compare import compare_environment, compare_infra, compare_workload, desired_environment, render_comparison_json, render_comparison_markdown, render_comparison_text
 from .completion import (
     COMMANDS,
     ENVIRONMENT_COMPLETION,
@@ -41,14 +40,12 @@ from .completion import (
 )
 from .doc_catalog import DocumentCatalogError, load_catalog_sources, refresh_document_catalog, render_catalog_refresh_json, render_catalog_refresh_text
 from .environment_cache import read_environment_cache, write_environment_cache
-from .export import render_environment_export, render_infra_export, render_workload_export, workload_cluster_name
 from .github import GitHubClient as ApiGitHubClient, GitHubError, RateLimitError
 from .github_tarball import DownloadError, new_github_client as GitHubClient, selected_backend
 from .local_repository import LocalGitHubClient
 from .model import Environment
 from .live_cli import configure_capture, configure_verify, capture_handler, verify_handler
-from .observed import discover_workload_clusters, read_apps_observation, read_chart_values_reference_observation, read_infra_observation, read_issue_observation
-from .plan import ChangePlanError, build_infra_change_plan, render_change_plan_json, render_change_plan_markdown, render_change_plan_text
+from .observed import discover_workload_clusters, read_chart_values_reference_observation
 from .registry import DEFAULT_REGISTRY_PATH, EnvironmentRegistry, RegistryError
 from .repositories import status_request_urls
 from .report import (
@@ -78,7 +75,6 @@ from .cli_support import (
     sanitize_command,
     write_output,
 )
-from .validate import load_environment_document, load_infra_cluster_document, load_validation_result, load_yaml_document, render_validation_json, render_validation_markdown, render_validation_text, validate_workload_cluster
 
 Handler = Callable[..., int]
 
@@ -131,55 +127,6 @@ def _configure_discover_values(parser: argparse.ArgumentParser) -> None:
         parser,
         formats=("markdown", "text", "json"),
         output_help="Write the discovery report to this file instead of stdout",
-    )
-
-
-def _configure_export_infra(parser: argparse.ArgumentParser) -> None:
-    mark_environment_argument(parser.add_argument("environment", help="Environment name, such as bu-ist-demo"))
-    _add_output(parser, "Write the YAML snapshot to this file instead of stdout; the command never creates or updates GitHub content")
-    _add_credential_arguments(parser)
-
-
-def _configure_export_workload(parser: argparse.ArgumentParser) -> None:
-    mark_environment_argument(parser.add_argument("environment", help="Environment name, such as bu-ist-demo"))
-    mark_workload_argument(parser.add_argument("workload", help="Workload name, such as workload0 or bu-ist-demo-workload0"))
-    _add_output(parser, "Write the YAML snapshot to this file instead of stdout; the command never creates or updates GitHub content")
-    _add_credential_arguments(parser)
-
-
-def _configure_export_environment(parser: argparse.ArgumentParser) -> None:
-    mark_environment_argument(parser.add_argument("environment", help="Environment name, such as bu-ist-demo"))
-    parser.add_argument("--issue", type=int, help="MOC-issues number; defaults to the known issue for the environment")
-    _add_output(parser, "Write the YAML bundle to this file instead of stdout; the command never creates or updates GitHub content")
-    _add_credential_arguments(parser)
-
-
-def _configure_validate(parser: argparse.ArgumentParser) -> None:
-    mark_file_argument(parser.add_argument("file", help="Path to a desired-state YAML file"))
-    _add_report_arguments(parser, output_help="Write the validation report to this file instead of stdout")
-
-
-def _configure_generate_infra(parser: argparse.ArgumentParser) -> None:
-    mark_file_argument(
-        parser.add_argument(
-            "file",
-            nargs="?",
-            help="Path to a desired-state hub-cluster YAML file; accepted for the planned interface",
-        )
-    )
-    parser.add_argument(
-        "--output-worktree",
-        help="Planned directory for generated repository branches and commits",
-    )
-
-
-def _configure_publish(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "target",
-        nargs="?",
-        choices=("slack",),
-        default="slack",
-        help="External service to publish to; slack posts the current status to the Slack canvas",
     )
 
 
@@ -238,16 +185,6 @@ def _configure_charts(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _configure_check(parser: argparse.ArgumentParser, file_help: str, output_help: str = "Write the comparison report to this file instead of stdout") -> None:
-    mark_file_argument(parser.add_argument("file", help=file_help))
-    _add_report_arguments(
-        parser,
-        no_prs=True,
-        credentials=True,
-        output_help=output_help,
-    )
-
-
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="moc-env",
@@ -270,16 +207,6 @@ def _build_parser() -> argparse.ArgumentParser:
         "document-values": ("Generate an environment-independent Markdown guide to hub and workload chart values", _configure_document_values, _document_values_handler),
         "refresh-doc-catalog": ("Refresh the local documentation catalog from local Git clones", _configure_refresh_doc_catalog, _refresh_doc_catalog_handler),
         "discover-values": ("Compare local oac-apps chart values with manual documentation", _configure_discover_values, _discover_values_handler),
-        "export-infra": ("Export a deterministic draft hub-cluster snapshot from merged main", _configure_export_infra, _export_infra_handler),
-        "export-workload": ("Export a deterministic draft WorkloadCluster snapshot from merged main", _configure_export_workload, _export_workload_handler),
-        "export-environment": ("Export a deterministic draft Environment bundle from merged main", _configure_export_environment, _export_environment_handler),
-        "generate-infra": ("Generate hub config from a single desired-state file (coming soon)", _configure_generate_infra, _generate_infra_handler),
-        "validate": ("Validate a local desired-state YAML document", _configure_validate, _validate_handler),
-        "check-infra": ("Compare a desired-state hub-cluster document with merged main", lambda parser: _configure_check(parser, "Path to a desired-state hub-cluster YAML file"), _check_infra_handler),
-        "check-workload": ("Compare a desired-state WorkloadCluster document with merged main", lambda parser: _configure_check(parser, "Path to a desired-state WorkloadCluster YAML file"), _check_workload_handler),
-        "check-environment": ("Compare a desired-state Environment bundle with merged main", lambda parser: _configure_check(parser, "Path to an Environment bundle YAML file"), _check_environment_handler),
-        "plan-infra": ("Plan read-only repository changes from a desired-state hub-cluster document", lambda parser: _configure_check(parser, "Path to a desired-state YAML file", "Write the rendered change plan to this file instead of stdout"), _plan_infra_handler),
-        "publish": ("Publish a report to an external service (coming soon)", _configure_publish, _publish_handler),
     }
     for name, (description, configure, handler) in commands.items():
         command_parser = subparsers.add_parser(name, description=description, help=description)
@@ -406,203 +333,6 @@ def _document_values_handler(args: argparse.Namespace, **_context: Any) -> int:
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
     return write_output(args, rendered, "chart-values reference")
-
-
-def _render_export(args: argparse.Namespace, render: Callable[[ApiGitHubClient, ProgressReporter], str], label: str) -> int:
-    client = _new_github_client(args, _resolve_github_token(args))
-    try:
-        return write_output(args, render(client, ProgressReporter()), label)
-    except (GitHubError, RateLimitError) as exc:
-        ProgressReporter.clear_all()
-        print(f"moc-env: {exc}", file=sys.stderr)
-        return 2
-
-
-def _export_infra_handler(args: argparse.Namespace, **_context: Any) -> int:
-    environment = Environment(name=args.environment)
-    return _render_export(args, lambda client, progress: render_infra_export(environment, read_infra_observation(client, environment, progress=progress)), "InfraCluster YAML")
-
-
-def _export_workload_handler(args: argparse.Namespace, **_context: Any) -> int:
-    environment = Environment(name=args.environment)
-    def render(client: ApiGitHubClient, progress: ProgressReporter) -> str:
-        infra = read_infra_observation(client, environment, progress=progress)
-        workload_cluster = workload_cluster_name(
-            environment, args.workload, infra.discovered_workload_clusters
-        )
-        apps = read_apps_observation(client, environment, progress=progress, include_pull_requests=False)
-        return render_workload_export(environment, workload_cluster, infra, apps)
-    try:
-        return _render_export(args, render, "WorkloadCluster YAML")
-    except ValueError as exc:
-        print(f"moc-env: {exc}", file=sys.stderr)
-        return 2
-
-
-def _export_environment_handler(args: argparse.Namespace, registry: EnvironmentRegistry, **_context: Any) -> int:
-    issue_number = args.issue if args.issue is not None else registry.issue(args.environment)
-    if issue_number is None:
-        print("moc-env: environment has no known MOC issue; pass --issue", file=sys.stderr)
-        return 2
-    environment = Environment(name=args.environment, issue_number=issue_number)
-    def render(client: ApiGitHubClient, progress: ProgressReporter) -> str:
-        issue = read_issue_observation(client, environment, progress=progress)
-        if issue is None:
-            raise GitHubError("MOC issue observation is unavailable")
-        infra = read_infra_observation(client, environment, progress=progress)
-        apps = read_apps_observation(client, environment, progress=progress, include_pull_requests=False)
-        return render_environment_export(environment, issue, infra, apps)
-
-    return _render_export(args, render, "Environment YAML")
-
-
-def _validate_handler(args: argparse.Namespace, **_context: Any) -> int:
-    args.format = resolve_output_format(
-        args, default="text", supported=("text", "json", "markdown")
-    )
-    input_path = Path(args.file)
-    result = load_validation_result(input_path)
-    if args.format == "json":
-        rendered = render_validation_json(result)
-    elif args.format == "markdown":
-        rendered = render_validation_markdown(result, input_path)
-    else:
-        rendered = render_validation_text(result)
-    exit_code = write_output(args, rendered, f"{args.format} validation report")
-    return exit_code if exit_code else (0 if result.valid else 2)
-
-
-def _generate_infra_handler(_args: argparse.Namespace, **_context: Any) -> int:
-    print("Coming soon... Generate hub config from a single file.")
-    return 2
-
-
-def _publish_handler(args: argparse.Namespace, **_context: Any) -> int:
-    if args.target == "slack":
-        print("Coming soon... Post the current status to the Slack canvas.")
-    return 2
-
-
-def _render_comparison(comparison: Any, args: argparse.Namespace) -> str:
-    if args.format == "json":
-        return render_comparison_json(comparison)
-    if args.format == "markdown":
-        return render_comparison_markdown(comparison)
-    return render_comparison_text(comparison)
-
-
-_DIFFERENCES = {"missing_from_main", "value_mismatch", "unexpected_in_main", "unsupported_check", "ambiguous"}
-
-
-def _comparison_exit(comparison: Any) -> int:
-    return 1 if any(check.state in _DIFFERENCES for check in comparison.checks) else 0
-
-
-def _load_infra_comparison(args: argparse.Namespace) -> tuple[Any, Any, Any] | None:
-    input_path = Path(args.file)
-    document, validation = load_infra_cluster_document(input_path)
-    if not validation.valid:
-        _print_validation_error(input_path, validation.errors)
-        return None
-    environment = desired_environment(document)
-    client = _new_github_client(args, _resolve_github_token(args))
-    progress = ProgressReporter()
-    try:
-        infra = read_infra_observation(client, environment, progress=progress)
-        apps = None if args.no_prs else read_apps_observation(client, environment, progress=progress)
-        return document, environment, compare_infra(document, environment, infra, apps)
-    except (GitHubError, RateLimitError) as exc:
-        ProgressReporter.clear_all()
-        print(f"moc-env: {exc}", file=sys.stderr)
-        return None
-
-
-def _write_comparison(args: argparse.Namespace, comparison: Any) -> int:
-    args.format = resolve_output_format(
-        args, default="text", supported=("text", "json", "markdown")
-    )
-    exit_code = write_output(args, _render_comparison(comparison, args), f"{args.format} comparison report")
-    return exit_code if exit_code else _comparison_exit(comparison)
-
-
-def _check_infra_handler(args: argparse.Namespace, **_context: Any) -> int:
-    loaded = _load_infra_comparison(args)
-    return 2 if loaded is None else _write_comparison(args, loaded[2])
-
-
-def _plan_infra_handler(args: argparse.Namespace, **_context: Any) -> int:
-    args.format = resolve_output_format(
-        args, default="text", supported=("text", "json", "markdown")
-    )
-    loaded = _load_infra_comparison(args)
-    if loaded is None:
-        return 2
-    document, _environment, comparison = loaded
-    try:
-        plan = build_infra_change_plan(document, comparison)
-    except ChangePlanError as exc:
-        print(f"moc-env: {exc}", file=sys.stderr)
-        return 2
-    if args.format == "json":
-        rendered = render_change_plan_json(plan)
-    elif args.format == "markdown":
-        rendered = render_change_plan_markdown(plan)
-    else:
-        rendered = render_change_plan_text(plan)
-    return write_output(args, rendered, f"{args.format} change plan")
-
-
-def _check_workload_handler(args: argparse.Namespace, **_context: Any) -> int:
-    input_path = Path(args.file)
-    document, load_result = load_yaml_document(input_path)
-    if not load_result.valid:
-        _print_validation_error(input_path, load_result.errors, "could not load desired-state document")
-        return 2
-    validation = validate_workload_cluster(document)
-    if not validation.valid:
-        _print_validation_error(input_path, validation.errors)
-        return 2
-    environment = desired_environment(document)
-    client = _new_github_client(args, _resolve_github_token(args))
-    progress = ProgressReporter()
-    try:
-        infra = read_infra_observation(client, environment, progress=progress)
-        apps = read_apps_observation(client, environment, progress=progress, include_pull_requests=not args.no_prs)
-        comparison = compare_workload(document, infra, apps)
-    except (GitHubError, RateLimitError) as exc:
-        ProgressReporter.clear_all()
-        print(f"moc-env: {exc}", file=sys.stderr)
-        return 2
-    return _write_comparison(args, comparison)
-
-
-def _check_environment_handler(args: argparse.Namespace, **_context: Any) -> int:
-    input_path = Path(args.file)
-    document, validation = load_environment_document(input_path)
-    if not validation.valid:
-        _print_validation_error(input_path, validation.errors)
-        return 2
-    environment = desired_environment(document)
-    client = _new_github_client(args, _resolve_github_token(args))
-    progress = ProgressReporter()
-    try:
-        issue = read_issue_observation(client, environment, progress=progress)
-        if issue is None:
-            raise GitHubError("MOC issue observation is unavailable")
-        infra = read_infra_observation(client, environment, progress=progress)
-        apps = read_apps_observation(client, environment, progress=progress, include_pull_requests=not args.no_prs)
-        comparison = compare_environment(document, environment, issue, infra, apps)
-    except (GitHubError, RateLimitError) as exc:
-        ProgressReporter.clear_all()
-        print(f"moc-env: {exc}", file=sys.stderr)
-        return 2
-    return _write_comparison(args, comparison)
-
-
-def _print_validation_error(input_path: Path, errors: list[str], prefix: str = "desired-state document is invalid") -> None:
-    print(f"moc-env: {prefix}: {input_path}", file=sys.stderr)
-    for error in errors:
-        print(f"  - {error}", file=sys.stderr)
 
 
 def _charts_handler(

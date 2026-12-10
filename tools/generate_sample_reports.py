@@ -74,19 +74,6 @@ class SyntheticFullyConfiguredClient(FullyConfiguredFakeGitHubClient):
         return synthetic(super().get_file(repository, fixture(path), ref))
 
 
-class SyntheticEnvironmentAppsClient(SyntheticGitHubClient):
-    def get_tree(self, repository: str, ref: str = "main"):
-        tree = super().get_tree(repository, ref)
-        if repository == "CCI-MOC/oac-apps":
-            paths = {
-                "hosted-clusters/example-env-infra/example-env-workload0/values.yaml",
-                "values/example-env-infra/example-env-workload0/cert-manager.yaml",
-                "apps/example-env-infra/example-env-workload0/example.yaml",
-            }
-            tree.update({path: {"path": path} for path in paths})
-        return tree
-
-
 def run(
     arguments: list[str],
     client_class=SyntheticGitHubClient,
@@ -140,37 +127,6 @@ def main() -> None:
             "--output", str(samples / "example-env-fully-configured.md"),
         ], client_class=SyntheticFullyConfiguredClient)
 
-        infra = samples / "example-env-infra.yaml"
-        workload = samples / "example-env-workload0.yaml"
-        environment = samples / "example-env-environment.yaml"
-        run(["export-infra", "example-env", "--output", str(infra)])
-        run(["export-workload", "example-env", "workload0", "--output", str(workload)])
-        run([
-            "export-environment", "example-env", "--issue", "666",
-            "--output", str(environment)
-        ], client_class=SyntheticEnvironmentAppsClient)
-
-        for document, label in (
-            (infra, "infra"), (workload, "workload"), (environment, "environment")
-        ):
-            run([
-                "validate", str(document), "--format", "markdown",
-                "--output", str(samples / f"example-env-{label}-validation.md"),
-            ])
-            command = {
-                "infra": "check-infra",
-                "workload": "check-workload",
-                "environment": "check-environment",
-            }[label]
-            run([
-                command, str(document), "--no-prs", "--format", "markdown",
-                "--output", str(samples / f"example-env-{label}-comparison.md"),
-            ], client_class=SyntheticEnvironmentAppsClient, allowed_exit_codes={0, 1})
-
-        run([
-            "plan-infra", str(infra), "--no-prs", "--format", "markdown",
-            "--output", str(samples / "example-env-infra-plan.md"),
-        ])
         run([
             "document-values", "--output", str(samples / "chart-values.md"),
         ], client_class=SyntheticFullyConfiguredClient)

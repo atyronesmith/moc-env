@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-import yaml
 
 from moc_env import cli, cli_support
 from moc_env.github import GitHubClient, GitHubError, RateLimitError
@@ -240,16 +239,6 @@ class CliDispatchTest(unittest.TestCase):
             "status-hub",
             "status-workload",
             "list",
-            "export-infra",
-            "export-workload",
-            "export-environment",
-            "generate-infra",
-            "validate",
-            "check-infra",
-            "check-workload",
-            "check-environment",
-            "plan-infra",
-            "publish",
             "document-values",
             "refresh-doc-catalog",
             "discover-values",
@@ -257,19 +246,6 @@ class CliDispatchTest(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.assertIn(command, rendered)
-
-    def test_planned_commands_report_coming_soon(self) -> None:
-        exit_code, stdout, stderr = self.run_cli(["generate-infra"])
-        self.assertEqual(exit_code, 2)
-        self.assertIn("Coming soon... Generate hub config from a single file.", stdout)
-        self.assertEqual(stderr, "")
-
-        exit_code, stdout, stderr = self.run_cli(["publish", "slack"])
-        self.assertEqual(exit_code, 2)
-        self.assertIn(
-            "Coming soon... Post the current status to the Slack canvas.", stdout
-        )
-        self.assertEqual(stderr, "")
 
     def test_no_arguments_prints_command_help(self) -> None:
         for arguments in ([], ["--help"], ["-h"]):
@@ -984,57 +960,3 @@ class CliDispatchTest(unittest.TestCase):
             report = output.read_text(encoding="utf-8")
         self.assertIn("# bu-ist-demo — environment configuration status", report)
 
-    def test_export_infra_dispatch(self) -> None:
-        exit_code, stdout, stderr = self.run_cli(["export-infra", "bu-ist-demo"])
-        self.assertEqual(exit_code, 0)
-        document = yaml.safe_load(stdout)
-        self.assertEqual(document["kind"], "InfraCluster")
-        self.assertEqual(document["metadata"]["name"]["value"], "bu-ist-demo-infra")
-        self.assertEqual(stderr, "")
-
-    def test_export_infra_dispatch_and_output_file(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            output = Path(temporary_directory) / "desired-state" / "infra-cluster.yaml"
-            exit_code, stdout, stderr = self.run_cli(
-                ["export-infra", "bu-ist-demo", "--output", str(output)]
-            )
-            self.assertEqual(exit_code, 0)
-            self.assertEqual(stdout, "")
-            self.assertIn(f"wrote InfraCluster YAML to {output}", stderr)
-            document = yaml.safe_load(output.read_text(encoding="utf-8"))
-            self.assertEqual(document["apiVersion"], "moc-env/v1alpha1")
-
-    def test_export_workload_dispatch(self) -> None:
-        exit_code, stdout, stderr = self.run_cli(
-            ["export-workload", "bu-ist-demo", "workload0"]
-        )
-        self.assertEqual(exit_code, 0)
-        document = yaml.safe_load(stdout)
-        self.assertEqual(document["kind"], "WorkloadCluster")
-        self.assertEqual(
-            document["metadata"]["name"]["value"],
-            "bu-ist-demo-workload0",
-        )
-        self.assertEqual(stderr, "")
-
-    def test_export_workload_dispatch_and_output_file(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            output = (
-                Path(temporary_directory)
-                / "desired-state"
-                / "bu-ist-demo-workload0.yaml"
-            )
-            exit_code, stdout, stderr = self.run_cli(
-                [
-                    "export-workload",
-                    "bu-ist-demo",
-                    "workload0",
-                    "--output",
-                    str(output),
-                ]
-            )
-            self.assertEqual(exit_code, 0)
-            self.assertEqual(stdout, "")
-            self.assertIn(f"wrote WorkloadCluster YAML to {output}", stderr)
-            document = yaml.safe_load(output.read_text(encoding="utf-8"))
-            self.assertEqual(document["kind"], "WorkloadCluster")

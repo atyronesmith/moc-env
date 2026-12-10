@@ -16,8 +16,6 @@ from test_charts import ChartsFakeGitHubClient
 from moc_env import cli
 
 
-VALID_INFRA = Path(__file__).parent / "fixtures" / "oac-prod-infra.yaml"
-
 
 class OutputFormatInferenceTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -49,9 +47,6 @@ class OutputFormatInferenceTest(unittest.TestCase):
 
     def status_arguments(self, *extra: str) -> list[str]:
         return ["status", "bu-ist-demo", "--no-prs", *extra]
-
-    def validate_arguments(self, *extra: str) -> list[str]:
-        return ["validate", str(VALID_INFRA), *extra]
 
     def test_charts_md_extension_writes_markdown(self) -> None:
         output = self.root / "charts.md"
@@ -177,66 +172,6 @@ class OutputFormatInferenceTest(unittest.TestCase):
         self.assertIn(
             "--format markdown requires an environment name", stderr
         )
-
-    def test_validate_md_extension_writes_markdown(self) -> None:
-        output = self.root / "validation.markdown"
-
-        exit_code, stdout, stderr = self.run_cli(
-            self.validate_arguments("--output", str(output))
-        )
-
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(stdout, "")
-        self.assertTrue(
-            output.read_text(encoding="utf-8").startswith(
-                "# Desired-State Validation"
-            )
-        )
-        self.assertIn("wrote markdown validation report", stderr)
-
-    def test_validate_json_extension_writes_json(self) -> None:
-        output = self.root / "validation.json"
-
-        exit_code, _, _ = self.run_cli(
-            self.validate_arguments("--output", str(output))
-        )
-
-        self.assertEqual(exit_code, 0)
-        self.assertTrue(
-            json.loads(output.read_text(encoding="utf-8"))["valid"]
-        )
-
-    def test_validate_txt_and_extensionless_outputs_use_text(self) -> None:
-        for path in (self.root / "validation.txt", self.root / "validation"):
-            with self.subTest(path=path.name):
-                exit_code, _, _ = self.run_cli(
-                    self.validate_arguments("--output", str(path))
-                )
-                rendered = path.read_text(encoding="utf-8")
-                self.assertEqual(exit_code, 0)
-                self.assertIn("Desired-state validation: VALID", rendered)
-                self.assertFalse(rendered.startswith("# "))
-
-    def test_validate_explicit_format_wins_over_extension(self) -> None:
-        output = self.root / "validation.md"
-
-        exit_code, _, _ = self.run_cli(
-            self.validate_arguments(
-                "--format", "text", "--output", str(output)
-            )
-        )
-
-        self.assertEqual(exit_code, 0)
-        rendered = output.read_text(encoding="utf-8")
-        self.assertIn("Desired-state validation: VALID", rendered)
-        self.assertFalse(rendered.startswith("# "))
-
-    def test_validate_no_output_keeps_text_default(self) -> None:
-        exit_code, stdout, _ = self.run_cli(self.validate_arguments())
-
-        self.assertEqual(exit_code, 0)
-        self.assertIn("Desired-state validation: VALID", stdout)
-        self.assertFalse(stdout.startswith("# "))
 
     def test_unsupported_inferred_format_warns_and_uses_default(self) -> None:
         output = self.root / "catalog.md"

@@ -240,12 +240,7 @@ zpty -d child
         self.assertEqual(exit_code, 4)
         self.assertEqual(stdout, "")
 
-    def test_hidden_completion_identifies_file_positionals(self) -> None:
-        exit_code, _, _ = self.run_cli(
-            ["__complete-positional", "validate", "2", "moc-env", "validate", ""]
-        )
-        self.assertEqual(exit_code, 4)
-
+    def test_hidden_completion_rejects_non_completable_positionals(self) -> None:
         exit_code, _, _ = self.run_cli(
             ["__complete-positional", "list", "2", "moc-env", "list", ""]
         )
@@ -285,18 +280,6 @@ zpty -d child
                             "bu-ist-",
                         ],
                         "bu-ist-demo\n",
-                    ),
-                    (
-                        [
-                            "__complete-positional",
-                            "export-workload",
-                            "3",
-                            "moc-env",
-                            "export-workload",
-                            "bu-ist-demo",
-                            "bu-ist-",
-                        ],
-                        "bu-ist-demo-workload0\n",
                     ),
                     (
                         ["__complete-positional", "completion", "2", "moc-env", "completion", "b"],
@@ -370,7 +353,6 @@ zpty -d child
                 self.assertEqual(exit_code, 0)
                 self.assertIn("__complete-positional", stdout)
                 self.assertIn("charts", stdout)
-                self.assertIn("export-workload", stdout)
                 self.assertIn("status", stdout)
                 self.assertIn("status-hub", stdout)
                 self.assertIn("status-workload", stdout)
@@ -437,7 +419,7 @@ zpty -d child
                 script = self.run_cli(["completion", "bash"])[1]
                 for words, cword, expected in (
                     ("moc-env status --output rep", 3, "report.md\n"),
-                    ("moc-env validate doc", 2, "doc.yaml\n"),
+                    ("moc-env verify-live x --snapshot do", 4, "doc.yaml\n"),
                 ):
                     with self.subTest(words=words):
                         completion = subprocess.run(

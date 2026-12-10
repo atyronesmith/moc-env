@@ -501,11 +501,6 @@ class KubeVirtWorkloadTest(unittest.TestCase):
         self.assertIn("Test cluster", render_environment_list_text(rows))
         self.assertIn("Test cluster", self.run_cli(client, ["list"], configuration))
 
-    def test_export_accepts_apps_only_guest(self):
-        output = self.run_cli(OfflineKubeVirtClient(), ["export-workload", ENVIRONMENT, GUEST])
-        self.assertIn(GUEST, output)
-        self.assertIn("WorkloadCluster", output)
-
     def test_success_is_rendered_in_text_and_markdown(self):
         report = report_for(workload=GUEST)
         check = self.check(report)
