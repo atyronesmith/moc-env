@@ -2,19 +2,48 @@
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
+
+from .registry import RegistryError, load_repositories
 
 if TYPE_CHECKING:
     from .github import GitHubClient
 
-OAC_INFRA_REPOSITORY = "CCI-MOC/oac-infra"
-OAC_APPS_REPOSITORY = "CCI-MOC/oac-apps"
-MOC_ISSUES_REPOSITORY = "CCI-MOC/MOC-issues"
-MOC_KEYCLOAK_REPOSITORY = "CCI-MOC/moc-keycloak"
-EVERPURE_REPOSITORY = "CCI-MOC/everpure-moc"
-MOC_AWS_REPOSITORY = "CCI-MOC/moc-aws"
-MOC_DNS_REPOSITORY = "CCI-MOC/moc-dns"
-ANSIBLE_SWITCHES_REPOSITORY = "CCI-MOC/ansible-switches"
+# Repository names come from the ``repositories`` section of the configuration
+# file (``$MOC_ENV_CONFIG`` or the packaged data/environments.yaml).
+try:
+    REPOSITORIES = load_repositories()
+except RegistryError as exc:
+    print(f"moc-env: {exc}", file=sys.stderr)
+    raise SystemExit(2) from exc
+
+OAC_INFRA_REPOSITORY = REPOSITORIES["infra"]
+OAC_APPS_REPOSITORY = REPOSITORIES["apps"]
+MOC_ISSUES_REPOSITORY = REPOSITORIES["issues"]
+MOC_KEYCLOAK_REPOSITORY = REPOSITORIES["keycloak"]
+EVERPURE_REPOSITORY = REPOSITORIES["storage"]
+MOC_AWS_REPOSITORY = REPOSITORIES["aws"]
+MOC_DNS_REPOSITORY = REPOSITORIES["dns"]
+ANSIBLE_SWITCHES_REPOSITORY = REPOSITORIES["switches"]
+
+
+def short_name(repository: str) -> str:
+    """Display name without the owner, such as ``oac-apps``."""
+
+    return repository.rpartition("/")[2]
+
+
+def resolve_repository(name: str) -> str:
+    """Map a ``--ref``/``--local`` name (role, short name, or owner/name) to owner/name."""
+
+    if name in REPOSITORIES:
+        return REPOSITORIES[name]
+    for repository in REPOSITORIES.values():
+        if name in (repository, short_name(repository)):
+            return repository
+    known = ", ".join(sorted(short_name(repository) for repository in REPOSITORIES.values()))
+    raise ValueError(f"unknown repository {name!r}; expected one of: {known}")
 
 # The status reader locates configuration through a recursive tree for these
 # repositories, so each one costs a commit lookup and a tree request.

@@ -40,8 +40,8 @@ from .local_repository import LocalGitHubClient
 from .model import Environment
 from .live_cli import configure_capture, configure_verify, capture_handler, verify_handler
 from .observed import discover_workload_clusters
-from .registry import DEFAULT_REGISTRY_PATH, EnvironmentRegistry, RegistryError
-from .repositories import status_request_urls
+from .registry import EnvironmentRegistry, RegistryError
+from .repositories import resolve_repository, status_request_urls
 from .report import (
     REPORT_LIST_TEXT_WIDTH,
     REPORT_TEXT_WIDTH,
@@ -53,6 +53,7 @@ from .report import (
     report_text_width,
 )
 from .cli_support import (
+    parse_repository_refs,
     ALL_WORKLOADS,
     ProgressReporter,
     _print_unauthenticated_warning,
@@ -144,7 +145,7 @@ def _configure_charts(parser: argparse.ArgumentParser) -> None:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="moc-env",
-        description="Report and manage CCI-MOC environment configuration state from public GitHub repositories",
+        description="Report MOC environment configuration state from GitHub repositories and live snapshots",
         epilog=command_help_epilog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -237,18 +238,16 @@ def _charts_handler(
         default="text",
         supported=("text", "json", "markdown"),
     )
-    repository_refs: dict[str, str] = {}
-    for repository_ref in args.ref:
-        repository, separator, ref = repository_ref.partition("=")
-        if not separator or not repository or not ref:
-            args.parser.error("--ref must have the form REPO=REF")
-        repository_refs[f"CCI-MOC/{repository}"] = ref
+    repository_refs = parse_repository_refs(args)
     local_repositories: dict[str, str] = {}
     for local_repository in getattr(args, "local", []):
         repository, separator, path = local_repository.partition("=")
         if not separator or not repository or not path:
             args.parser.error("--local must have the form REPO=PATH")
-        repository_name = f"CCI-MOC/{repository}"
+        try:
+            repository_name = resolve_repository(repository)
+        except ValueError as exc:
+            args.parser.error(f"--local: {exc}")
         if repository_name in repository_refs:
             print(
                 f"moc-env: {repository} cannot be named in both --local and --ref",
@@ -329,12 +328,7 @@ def _status_handler(
         return _list_handler(args)
     issue_number = args.issue if args.issue is not None else registry.issue(args.environment)
     environment = Environment(name=args.environment, issue_number=issue_number)
-    repository_refs: dict[str, str] = {}
-    for repository_ref in args.ref:
-        repository, separator, ref = repository_ref.partition("=")
-        if not separator or not repository or not ref:
-            args.parser.error("--ref must have the form REPO=REF")
-        repository_refs[f"CCI-MOC/{repository}"] = ref
+    repository_refs = parse_repository_refs(args)
     client = _new_github_client(args, _resolve_github_token(args), repository_refs)
     include_prs = args.prs or (client.authenticated and not args.no_prs)
     candidate_urls = status_request_urls(client, issue_number)
@@ -609,7 +603,7 @@ def main(argv: list[str] | None = None, clock: Clock | None = None) -> int:
 def _main(argv: list[str] | None = None, clock: Clock | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     try:
-        registry = EnvironmentRegistry.load(DEFAULT_REGISTRY_PATH)
+        registry = EnvironmentRegistry.load()
     except RegistryError as exc:
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2

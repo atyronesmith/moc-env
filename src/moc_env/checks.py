@@ -1,4 +1,4 @@
-"""Configuration-state checks across CCI-MOC repositories."""
+"""Configuration-state checks across the configured MOC repositories."""
 
 from __future__ import annotations
 
@@ -47,24 +47,24 @@ from .observed import (
 )
 from .phases import AGENT_LABEL_INPUT_CHECKS, annotate_and_sort_checks
 from .repositories import OAC_APPS_REPOSITORY
-from .registry import DEFAULT_REGISTRY_PATH, EnvironmentRegistry, RegistryError
+from .registry import EnvironmentRegistry, RegistryError
 from .suggestions import attach_suggestions
+from .repositories import ANSIBLE_SWITCHES_REPOSITORY, EVERPURE_REPOSITORY, MOC_AWS_REPOSITORY, MOC_DNS_REPOSITORY, MOC_ISSUES_REPOSITORY, MOC_KEYCLOAK_REPOSITORY, short_name
 
-ORG = "CCI-MOC"
 ProgressCallback = Callable[[str, str, str, str], None]
 Clock = Callable[[], datetime]
 
 
 _NEXT_ACTIONS = {
     "request.issue": (
-        "Open or reopen the environment request issue in CCI-MOC/MOC-issues."
+        f"Open or reopen the environment request issue in {MOC_ISSUES_REPOSITORY}."
     ),
     "hub.inventory": (
-        "Edit CCI-MOC/oac-infra at infra/inventory/00hosts.yaml and add or "
+        f"Edit {OAC_INFRA_REPOSITORY} at infra/inventory/00hosts.yaml and add or "
         "correct the hub cluster group with vars.cluster set to the hub name."
     ),
     "workload.inventory": (
-        "Edit CCI-MOC/oac-infra at infra/inventory/00hosts.yaml and add or "
+        f"Edit {OAC_INFRA_REPOSITORY} at infra/inventory/00hosts.yaml and add or "
         "correct the workload cluster group with vars.cluster set to the workload name."
     ),
     "hub.boot_image": (
@@ -87,25 +87,25 @@ _NEXT_ACTIONS = {
         "the infrastructure cluster and guest in the oac-apps files named in the gaps."
     ),
     "hub.image_inventory": (
-        "Edit CCI-MOC/oac-infra at hub-images/inventory.yml and add the hub "
+        f"Edit {OAC_INFRA_REPOSITORY} at hub-images/inventory.yml and add the hub "
         "entry under all.children."
     ),
     "hub.image_vars": (
-        "Edit CCI-MOC/oac-infra at hub-images/group_vars/<hub>/vars.yml and "
+        f"Edit {OAC_INFRA_REPOSITORY} at hub-images/group_vars/<hub>/vars.yml and "
         "provide cluster_domain_name, base_domain, machine_network, api_ip, "
         "ingress_ip, and dns_ip."
     ),
     "hub.oidc_client": (
-        "Edit CCI-MOC/moc-keycloak at main.tf and add the hub's OIDC client, "
+        f"Edit {MOC_KEYCLOAK_REPOSITORY} at main.tf and add the hub's OIDC client, "
         "redirect URI, and secret reference."
     ),
     "hub.hosted_cluster_defaults": (
         "Create or complete the hub hosted-cluster defaults file at "
-        "hosted-clusters/<hub>/values.yaml in CCI-MOC/oac-apps."
+        f"hosted-clusters/<hub>/values.yaml in {OAC_APPS_REPOSITORY}."
     ),
     "hub.component_values": (
         "Create or complete values/<hub>/hcp-config.yaml or "
-        "values/<hub>/local-cluster/hcp-config.yaml in CCI-MOC/oac-apps for "
+        f"values/<hub>/local-cluster/hcp-config.yaml in {OAC_APPS_REPOSITORY} for "
         "HCP and secret-selector values."
     ),
     "hub.local_cluster_values": (
@@ -151,7 +151,7 @@ def list_environments(
 ) -> list[dict[str, Any]]:
     """List hub and workload clusters supported by the status checker."""
 
-    registry = registry or EnvironmentRegistry.load(DEFAULT_REGISTRY_PATH)
+    registry = registry or EnvironmentRegistry.load()
     repository = OAC_INFRA_REPOSITORY
     tree = client.get_tree(repository)
     hub_inventory_path = "hub-images/inventory.yml"
@@ -211,7 +211,7 @@ def list_environments(
                     "status_command": (
                         f"{workload_status_command} --workload {workload_name}"
                     ),
-                    "source_repository": repository if workload_cluster in all_clusters else "CCI-MOC/oac-apps",
+                    "source_repository": repository if workload_cluster in all_clusters else OAC_APPS_REPOSITORY,
                     "source_path": inventory_path if workload_cluster in all_clusters else f"hosted-clusters/{infra_cluster}/{workload_cluster}/values.yaml",
                     **({"note": "Test cluster"} if workload_cluster in registry.test_clusters else {}),
                 }
@@ -387,7 +387,7 @@ class StatusChecker:
         self.client = client
         self.include_prs = include_prs
         self.progress = progress
-        self.registry = registry or EnvironmentRegistry.load(DEFAULT_REGISTRY_PATH)
+        self.registry = registry or EnvironmentRegistry.load()
         self.command = tuple(command or ())
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.tool_version = tool_version or _package_version()
@@ -545,8 +545,8 @@ class StatusChecker:
                 add(check.repository, path)
 
         infra = OAC_INFRA_REPOSITORY
-        apps = "CCI-MOC/oac-apps"
-        switches = "CCI-MOC/ansible-switches"
+        apps = OAC_APPS_REPOSITORY
+        switches = ANSIBLE_SWITCHES_REPOSITORY
         hub = environment.infra_cluster
         workloads = environment.workload_clusters or ()
         workload_values = [
@@ -597,7 +597,7 @@ class StatusChecker:
                 "workload.keycloak_oidc_client",
                 "workload.identity_provider",
             }:
-                add("CCI-MOC/moc-keycloak", "main.tf")
+                add(MOC_KEYCLOAK_REPOSITORY, "main.tf")
         elif check.id in {
             "workload.address_uniqueness",
             "workload.address_internal_duplicates",
@@ -610,7 +610,7 @@ class StatusChecker:
         elif check.id == "hub.quay_oidc_client":
             add(apps, f"values/{hub}/quay.yaml")
             add(apps, f"values/{hub}/local-cluster/quay.yaml")
-            add("CCI-MOC/moc-keycloak", "client_quay.tf")
+            add(MOC_KEYCLOAK_REPOSITORY, "client_quay.tf")
 
         return tuple(paths)
 
@@ -667,7 +667,7 @@ class StatusChecker:
                         item for item in infra_results if item.id in affected_ids
                     )
 
-            if repository == "CCI-MOC/oac-apps":
+            if repository == OAC_APPS_REPOSITORY:
                 apps = self._candidate_apps_observation(
                     candidate_environment,
                     observation.apps,
@@ -679,7 +679,7 @@ class StatusChecker:
                     item for item in app_results if item.id in affected_ids
                 )
 
-            if repository == "CCI-MOC/moc-keycloak":
+            if repository == MOC_KEYCLOAK_REPOSITORY:
                 candidate_keycloak = read_keycloak_observation(
                     self.client,
                     candidate_environment,
@@ -751,7 +751,7 @@ class StatusChecker:
         need that comparison should not trigger those extra raw downloads.
         """
 
-        repository = "CCI-MOC/oac-apps"
+        repository = OAC_APPS_REPOSITORY
         tree = self.client.get_tree(repository)
         hub = environment.infra_cluster
         wanted = {
@@ -900,7 +900,7 @@ class StatusChecker:
                 after = self._candidate_field_rows(candidate)
                 if before == after:
                     continue
-                label = f"{repository.removeprefix('CCI-MOC/')}#{number}"
+                label = f"{short_name(repository)}#{number}"
                 if candidate.state in passing and candidate.severity == "info":
                     annotation = f"fixed by open PR {label}"
                 else:
@@ -1013,47 +1013,47 @@ class StatusChecker:
     ) -> list[CheckResult]:
         definitions = {
             "shared": (
-                ("request.issue", "MOC issue", "CCI-MOC/MOC-issues", "issues"),
+                ("request.issue", "MOC issue", MOC_ISSUES_REPOSITORY, "issues"),
             ),
             "hub": (
-                ("hub.inventory", "Hub host inventory", "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml"),
-                ("hub.image_inventory", "Hub image inventory", "CCI-MOC/oac-infra", "hub-images/inventory.yml"),
-                ("hub.image_vars", "Hub image variables", "CCI-MOC/oac-infra", "hub-images/group_vars"),
-                ("hub.boot_image", "Hub discovery image", "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml"),
-                ("hub.agent_labels_inputs", "Hub agent-label inputs", "CCI-MOC/oac-infra", "infra/update-agents.yaml"),
-                ("hub.oidc_client", "Hub OIDC client", "CCI-MOC/moc-keycloak", "main.tf"),
-                ("hub.hosted_cluster_defaults", "Hub hosted-cluster defaults", "CCI-MOC/oac-apps", "hosted-clusters"),
-                ("hub.component_values", "Hub-wide component values", "CCI-MOC/oac-apps", "values"),
-                ("hub.local_cluster_values", "Hub local-cluster values", "CCI-MOC/oac-apps", "values"),
-                ("hub.argocd_apps", "Hub ArgoCD applications", "CCI-MOC/oac-apps", "apps"),
-                ("hub.pure_storage_realm", "Hub Pure storage realm", "CCI-MOC/everpure-moc", "ansible/group_vars/all/realms.yaml"),
-                ("hub.moc_aws_oidc_cluster", "Hub moc-aws OIDC cluster", "CCI-MOC/moc-aws", "main.tf"),
-                ("hub.moc_aws_cert_manager_policy", "Hub moc-aws cert-manager policy", "CCI-MOC/moc-aws", "cert-manager-policies.tf"),
-                ("hub.moc_aws_hosted_secret_prefix", "Hub hosted-cluster secret prefix", "CCI-MOC/moc-aws", "main.tf"),
-                ("hub.quay_oidc_client", "Hub Quay OIDC client", "CCI-MOC/moc-keycloak", "client_quay.tf"),
-                ("hub.moc_dns_records", "Hub moc-dns records", "CCI-MOC/moc-dns", "zonefiles"),
+                ("hub.inventory", "Hub host inventory", OAC_INFRA_REPOSITORY, "infra/inventory/00hosts.yaml"),
+                ("hub.image_inventory", "Hub image inventory", OAC_INFRA_REPOSITORY, "hub-images/inventory.yml"),
+                ("hub.image_vars", "Hub image variables", OAC_INFRA_REPOSITORY, "hub-images/group_vars"),
+                ("hub.boot_image", "Hub discovery image", OAC_INFRA_REPOSITORY, "infra/inventory/00hosts.yaml"),
+                ("hub.agent_labels_inputs", "Hub agent-label inputs", OAC_INFRA_REPOSITORY, "infra/update-agents.yaml"),
+                ("hub.oidc_client", "Hub OIDC client", MOC_KEYCLOAK_REPOSITORY, "main.tf"),
+                ("hub.hosted_cluster_defaults", "Hub hosted-cluster defaults", OAC_APPS_REPOSITORY, "hosted-clusters"),
+                ("hub.component_values", "Hub-wide component values", OAC_APPS_REPOSITORY, "values"),
+                ("hub.local_cluster_values", "Hub local-cluster values", OAC_APPS_REPOSITORY, "values"),
+                ("hub.argocd_apps", "Hub ArgoCD applications", OAC_APPS_REPOSITORY, "apps"),
+                ("hub.pure_storage_realm", "Hub Pure storage realm", EVERPURE_REPOSITORY, "ansible/group_vars/all/realms.yaml"),
+                ("hub.moc_aws_oidc_cluster", "Hub moc-aws OIDC cluster", MOC_AWS_REPOSITORY, "main.tf"),
+                ("hub.moc_aws_cert_manager_policy", "Hub moc-aws cert-manager policy", MOC_AWS_REPOSITORY, "cert-manager-policies.tf"),
+                ("hub.moc_aws_hosted_secret_prefix", "Hub hosted-cluster secret prefix", MOC_AWS_REPOSITORY, "main.tf"),
+                ("hub.quay_oidc_client", "Hub Quay OIDC client", MOC_KEYCLOAK_REPOSITORY, "client_quay.tf"),
+                ("hub.moc_dns_records", "Hub moc-dns records", MOC_DNS_REPOSITORY, "zonefiles"),
             ),
             "workload": (
-                ("workload.kubevirt_infrastructure_cluster", "Workload KubeVirt infrastructure cluster", "CCI-MOC/oac-apps", "hosted-clusters"),
-                ("workload.inventory", "Workload host inventory", "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml"),
-                ("workload.boot_image", "Workload discovery image", "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml"),
-                ("workload.agent_labels_inputs", "Workload agent-label inputs", "CCI-MOC/oac-infra", "infra/update-agents.yaml"),
-                ("workload.hosted_cluster_values", "Workload hosted-cluster values", "CCI-MOC/oac-apps", "hosted-clusters"),
-                ("workload.component_values", "Workload component values", "CCI-MOC/oac-apps", "values"),
-                ("workload.pure_storage_realm", "Workload Pure storage realm", "CCI-MOC/everpure-moc", "ansible/group_vars/all/realms.yaml"),
-                ("workload.moc_aws_oidc_cluster", "Workload moc-aws OIDC cluster", "CCI-MOC/moc-aws", "main.tf"),
-                ("workload.moc_aws_cert_manager_policy", "Workload moc-aws cert-manager policy", "CCI-MOC/moc-aws", "cert-manager-policies.tf"),
-                ("workload.keycloak_oidc_client", "Workload Keycloak OIDC client", "CCI-MOC/moc-keycloak", "main.tf"),
-                ("workload.identity_provider", "Workload identity provider", "CCI-MOC/oac-apps", "hosted-clusters"),
-                ("workload.api_address_network", "Workload API address network", "CCI-MOC/oac-apps", "hosted-clusters"),
-                ("workload.ingress_address_network", "Workload ingress address network", "CCI-MOC/ansible-switches", "group_vars/all/vlans.yaml"),
-                ("workload.address_uniqueness", "Workload address uniqueness", "CCI-MOC/oac-apps", "hosted-clusters"),
-                ("workload.address_internal_duplicates", "Workload internal address duplicates", "CCI-MOC/oac-apps", "hosted-clusters"),
-                ("workload.dns_base_domain", "Workload DNS base domain", "CCI-MOC/oac-apps", "hosted-clusters"),
-                ("workload.node_pool_hosts", "Workload node-pool host capacity", "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml"),
-                ("workload.gpu_without_hosts", "Workload GPU feature support", "CCI-MOC/oac-apps", "hosted-clusters"),
-                ("workload.feature_placements", "Workload feature placements", "CCI-MOC/oac-apps", "applicationsets"),
-                ("workload.feature_chart_values", "Workload feature chart values", "CCI-MOC/oac-apps", "applicationsets"),
+                ("workload.kubevirt_infrastructure_cluster", "Workload KubeVirt infrastructure cluster", OAC_APPS_REPOSITORY, "hosted-clusters"),
+                ("workload.inventory", "Workload host inventory", OAC_INFRA_REPOSITORY, "infra/inventory/00hosts.yaml"),
+                ("workload.boot_image", "Workload discovery image", OAC_INFRA_REPOSITORY, "infra/inventory/00hosts.yaml"),
+                ("workload.agent_labels_inputs", "Workload agent-label inputs", OAC_INFRA_REPOSITORY, "infra/update-agents.yaml"),
+                ("workload.hosted_cluster_values", "Workload hosted-cluster values", OAC_APPS_REPOSITORY, "hosted-clusters"),
+                ("workload.component_values", "Workload component values", OAC_APPS_REPOSITORY, "values"),
+                ("workload.pure_storage_realm", "Workload Pure storage realm", EVERPURE_REPOSITORY, "ansible/group_vars/all/realms.yaml"),
+                ("workload.moc_aws_oidc_cluster", "Workload moc-aws OIDC cluster", MOC_AWS_REPOSITORY, "main.tf"),
+                ("workload.moc_aws_cert_manager_policy", "Workload moc-aws cert-manager policy", MOC_AWS_REPOSITORY, "cert-manager-policies.tf"),
+                ("workload.keycloak_oidc_client", "Workload Keycloak OIDC client", MOC_KEYCLOAK_REPOSITORY, "main.tf"),
+                ("workload.identity_provider", "Workload identity provider", OAC_APPS_REPOSITORY, "hosted-clusters"),
+                ("workload.api_address_network", "Workload API address network", OAC_APPS_REPOSITORY, "hosted-clusters"),
+                ("workload.ingress_address_network", "Workload ingress address network", ANSIBLE_SWITCHES_REPOSITORY, "group_vars/all/vlans.yaml"),
+                ("workload.address_uniqueness", "Workload address uniqueness", OAC_APPS_REPOSITORY, "hosted-clusters"),
+                ("workload.address_internal_duplicates", "Workload internal address duplicates", OAC_APPS_REPOSITORY, "hosted-clusters"),
+                ("workload.dns_base_domain", "Workload DNS base domain", OAC_APPS_REPOSITORY, "hosted-clusters"),
+                ("workload.node_pool_hosts", "Workload node-pool host capacity", OAC_INFRA_REPOSITORY, "infra/inventory/00hosts.yaml"),
+                ("workload.gpu_without_hosts", "Workload GPU feature support", OAC_APPS_REPOSITORY, "hosted-clusters"),
+                ("workload.feature_placements", "Workload feature placements", OAC_APPS_REPOSITORY, "applicationsets"),
+                ("workload.feature_chart_values", "Workload feature chart values", OAC_APPS_REPOSITORY, "applicationsets"),
             ),
         }
         scopes = ("shared", "hub") if path_scope == "hub" else (
@@ -1239,7 +1239,7 @@ class StatusChecker:
     def _issue_checks(
         self, environment: Environment, observation: IssueObservation
     ) -> list[CheckResult]:
-        repository = f"{ORG}/MOC-issues"
+        repository = MOC_ISSUES_REPOSITORY
         path = f"issues/{observation.issue_number}"
         issue_state = observation.state.value
         state = "requested" if issue_state == "open" else "missing"

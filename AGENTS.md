@@ -31,7 +31,8 @@ operations; see `docs/design/2026-12-10-ops-refocus-plan.md`.
 - `capture_live.py`, `verify_live.py`: live snapshot boundary and offline verification.
 - `github.py`, `github_tarball.py`, `github_cache.py`, `local_repository.py`: repository readers.
 - `report.py`, `report_fields.py`, `text_table.py`: text, JSON, and Markdown rendering.
-- `data/environments.yaml`: packaged environment registry.
+- `data/environments.yaml`: packaged configuration (repositories by role, environment registry); `MOC_ENV_CONFIG` overrides it.
+- Never hard-code a repository name; import the constants from `repositories.py`.
 
 ## Checks
 

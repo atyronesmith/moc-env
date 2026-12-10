@@ -13,7 +13,9 @@ Status: Steps 0–5 done on branch `ops-refocus` (2026-12-10); steps 6–10 open
 | 4 Redaction/publishing | Done | Decision 1 taken as "cut" |
 | 5 CLI surface | Done | `status --hub` / `status --workload [NAME]`, no aliases; credentials are `GITHUB_TOKEN` then `gh` |
 | Dead code | Done | vulture pass over `charts.py`, `report.py`, `cli.py`, `registry.py` |
-| 6 Git-clone backend | Open | Schedule around PR #61 |
+| 6a Repositories in config | Done | `repositories` section in the config file, `MOC_ENV_CONFIG` override; no hard-coded repository names in code |
+| 6b Git-clone backend | Open | Schedule around PR #61 |
+| 6c Per-environment repositories | Open | PR #61 gives each hub its own `hub-config-<name>` repo; needs an `environments.<name>.repositories` override threaded through the readers |
 | 7–10 Live layer prep | Open | |
 
 Result so far: 27k → 17.7k source lines, 25.7k → 18.9k test lines,

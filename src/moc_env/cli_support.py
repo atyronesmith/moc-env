@@ -16,6 +16,7 @@ from .diff_observed import hosted_dns_facts
 from .github import GitHubClient
 from .model import Environment
 from .registry import EnvironmentRegistry
+from .repositories import resolve_repository
 from .report import build_environment_diff, render_diff_markdown, render_diff_text, render_json
 
 
@@ -183,15 +184,7 @@ def diff_handler(
         args, default="text", supported=("text", "markdown", "json")
     )
     repository_refs: dict[str, str] = {}
-    for repository_ref in getattr(args, "ref", ()):
-        repository, separator, ref = repository_ref.partition("=")
-        if not separator or not repository or not ref:
-            message = "--ref must have the form REPO=REF"
-            parser = getattr(args, "parser", None)
-            if parser is not None:
-                parser.error(message)
-            raise ValueError(message)
-        repository_refs[f"CCI-MOC/{repository}"] = ref
+    repository_refs.update(parse_repository_refs(args))
 
     client = client_factory(
         token=(token_resolver or resolve_github_token)(args),
@@ -304,6 +297,28 @@ def write_output(
         return 2
     print(f"moc-env: wrote {label} to {output_path}", file=sys.stderr)
     return 0
+
+
+def parse_repository_refs(args: argparse.Namespace) -> dict[str, str]:
+    """Parse repeatable ``--ref REPO=REF`` options into owner/name keys."""
+
+    refs: dict[str, str] = {}
+    for repository_ref in getattr(args, "ref", ()):
+        repository, separator, ref = repository_ref.partition("=")
+        message = None
+        if not separator or not repository or not ref:
+            message = "--ref must have the form REPO=REF"
+        else:
+            try:
+                refs[resolve_repository(repository)] = ref
+            except ValueError as exc:
+                message = f"--ref: {exc}"
+        if message is not None:
+            parser = getattr(args, "parser", None)
+            if parser is not None:
+                parser.error(message)
+            raise ValueError(message)
+    return refs
 
 
 def sanitize_command(arguments: list[str]) -> tuple[str, ...]:

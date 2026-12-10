@@ -18,9 +18,10 @@ from .charts import ChartInventoryError, collect_chart_inventory
 from .github import GitHubClient
 from .observed import find_cluster_hosts
 from .report import markdown_table, render_json
+from .repositories import OAC_APPS_REPOSITORY, OAC_INFRA_REPOSITORY
 
-APPS = "CCI-MOC/oac-apps"
-INFRA = "CCI-MOC/oac-infra"
+APPS = OAC_APPS_REPOSITORY
+INFRA = OAC_INFRA_REPOSITORY
 TRACKING = "argocd.argoproj.io/tracking-id"
 VERDICTS = ("match", "drift", "expected-absent", "unverifiable")
 ALL_VERDICTS = (*VERDICTS, "forbidden")

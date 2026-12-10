@@ -258,8 +258,8 @@ _NEXT_ACTION = {
     "hub.moc_aws_cert_manager_policy": "Add a cert-manager policy entry for the hub.",
     "workload.moc_aws_cert_manager_policy": "Add a cert-manager policy entry for the workload.",
     "hub.moc_aws_hosted_secret_prefix": "Add cluster/<hub>/hostedcluster/ to the hub's eso_writable_secret_prefixes.",
-    "hub.quay_oidc_client": "Add or correct the Quay Keycloak client and secret in CCI-MOC/moc-keycloak client_quay.tf.",
-    "workload.keycloak_oidc_client": "Merge and apply the workload Keycloak OIDC client in CCI-MOC/moc-keycloak BEFORE enabling oauth.mocsso.enabled; the hosted cluster waits on the client secret.",
+    "hub.quay_oidc_client": f"Add or correct the Quay Keycloak client and secret in {MOC_KEYCLOAK_REPOSITORY} client_quay.tf.",
+    "workload.keycloak_oidc_client": f"Merge and apply the workload Keycloak OIDC client in {MOC_KEYCLOAK_REPOSITORY} BEFORE enabling oauth.mocsso.enabled; the hosted cluster waits on the client secret.",
     "workload.identity_provider": "Re-enable oauth.mocsso.enabled or add the Keycloak OIDC client in moc-keycloak first.",
     "hub.moc_dns_records": "Add or correct api, api-int, and *.apps records in moc-dns.",
     "workload.api_address_network": "Move services.APIServer.ipAddress into the hub machine network.",
@@ -718,10 +718,10 @@ def _evaluate_keycloak_client(
         return {
             "error": "hcpExternalDomain and hcpInternalDomain are unavailable from the hub hosted-cluster defaults.",
         }
-    text, error = _read_file(client, "CCI-MOC/moc-keycloak", "main.tf", progress)
+    text, error = _read_file(client, MOC_KEYCLOAK_REPOSITORY, "main.tf", progress)
     blocks, block_error = _hcl_blocks(text, error)
     if text is not None and not blocks:
-        block_error = "CCI-MOC/moc-keycloak/main.tf did not contain readable HCL blocks."
+        block_error = f"{MOC_KEYCLOAK_REPOSITORY}/main.tf did not contain readable HCL blocks."
     if block_error:
         return {"error": block_error}
     expected = {
@@ -757,15 +757,15 @@ def _keycloak_workload_check(
         client, environment, workload, hub_values_file, progress
     )
     if evaluation["error"]:
-        return _unknown("workload.keycloak_oidc_client", "workload", workload, "CCI-MOC/moc-keycloak", "main.tf", evaluation["error"], {})
+        return _unknown("workload.keycloak_oidc_client", "workload", workload, MOC_KEYCLOAK_REPOSITORY, "main.tf", evaluation["error"], {})
     expected = evaluation["expected"]
     observed = evaluation["observed"]
     block = evaluation["block"]
     nonmatching = evaluation["nonmatching"]
     if block and not nonmatching:
-        return _result("workload.keycloak_oidc_client", "workload", workload, "CCI-MOC/moc-keycloak", "main.tf", "declared_in_main", "info", expected, observed, f"The Keycloak OIDC client for {workload} matches cluster_name, openshift_redirect_uri and client_secret_name.")
+        return _result("workload.keycloak_oidc_client", "workload", workload, MOC_KEYCLOAK_REPOSITORY, "main.tf", "declared_in_main", "info", expected, observed, f"The Keycloak OIDC client for {workload} matches cluster_name, openshift_redirect_uri and client_secret_name.")
     state = "missing" if block is None else "value_mismatch"
-    return _result("workload.keycloak_oidc_client", "workload", workload, "CCI-MOC/moc-keycloak", "main.tf", state, "blocking", expected, observed, f"The Keycloak OIDC client for {workload} is absent or mismatched.", {"fields": nonmatching}, {"block": block})
+    return _result("workload.keycloak_oidc_client", "workload", workload, MOC_KEYCLOAK_REPOSITORY, "main.tf", state, "blocking", expected, observed, f"The Keycloak OIDC client for {workload} is absent or mismatched.", {"fields": nonmatching}, {"block": block})
 
 
 def _open_keycloak_pulls(apps: AppsObservation) -> list[str]:
@@ -774,7 +774,7 @@ def _open_keycloak_pulls(apps: AppsObservation) -> list[str]:
     labels = []
     for pull in getattr(apps, "pull_requests", ()):
         if (
-            pull.repository.value == "CCI-MOC/moc-keycloak"
+            pull.repository.value == MOC_KEYCLOAK_REPOSITORY
             and pull.classification.value == "open"
             and any(
                 path == "main.tf"
@@ -813,7 +813,7 @@ def _identity_provider_check(
             "workload.identity_provider",
             "workload",
             workload,
-            "CCI-MOC/oac-apps",
+            OAC_APPS_REPOSITORY,
             path,
             "declared_in_main",
             "info",
@@ -838,7 +838,7 @@ def _identity_provider_check(
             "workload.identity_provider",
             "workload",
             workload,
-            "CCI-MOC/moc-keycloak",
+            MOC_KEYCLOAK_REPOSITORY,
             "main.tf",
             evaluation["error"],
             {"oauth.mocsso.enabled": True, "keycloak_oidc_client": "matching"},
@@ -857,7 +857,7 @@ def _identity_provider_check(
             "workload.identity_provider",
             "workload",
             workload,
-            "CCI-MOC/moc-keycloak",
+            MOC_KEYCLOAK_REPOSITORY,
             "main.tf",
             "declared_in_main",
             "info",
@@ -873,7 +873,7 @@ def _identity_provider_check(
             "workload.identity_provider",
             "workload",
             workload,
-            "CCI-MOC/moc-keycloak",
+            MOC_KEYCLOAK_REPOSITORY,
             "main.tf",
             state,
             "advisory",
@@ -909,7 +909,7 @@ def _identity_provider_check(
         "workload.identity_provider",
         "workload",
         workload,
-        "CCI-MOC/moc-keycloak",
+        MOC_KEYCLOAK_REPOSITORY,
         "main.tf",
         "value_mismatch",
         "advisory",
@@ -1416,7 +1416,7 @@ def _workload_value_checks(
                     check_id,
                     "workload",
                     workload,
-                    "CCI-MOC/oac-apps",
+                    OAC_APPS_REPOSITORY,
                     path,
                     values_error or "Workload values are unavailable.",
                     {},
@@ -1434,9 +1434,9 @@ def _workload_value_checks(
         api_ip = nested_value(values, ("services", "APIServer", "ipAddress"))
         expected = {"ipAddress": api_ip, "machine_network": machine_network}
         if _address_in(api_ip, machine_network):
-            results.append(_result("workload.api_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", expected, api_ip, "The API address is inside the hub machine network."))
+            results.append(_result("workload.api_address_network", "workload", workload, OAC_APPS_REPOSITORY, path, "declared_in_main", "info", expected, api_ip, "The API address is inside the hub machine network."))
         else:
-            results.append(_result("workload.api_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected, api_ip, "The API address is not inside the hub machine network."))
+            results.append(_result("workload.api_address_network", "workload", workload, OAC_APPS_REPOSITORY, path, "value_mismatch", "blocking", expected, api_ip, "The API address is not inside the hub machine network."))
 
         if not is_kubevirt_hosted(apps, environment.infra_cluster, workload):
             pool = nested_value(values, ("ingress", "poolAddress"))
@@ -1452,11 +1452,11 @@ def _workload_value_checks(
                 results.append(_unknown("workload.ingress_address_network", "workload", workload, ANSIBLE_SWITCHES_REPOSITORY, ANSIBLE_SWITCHES_VLANS, vlans_error or vlans_parse or "vlans.yaml does not contain a vlans list.", expected_pool, actual=pool))
             else:
                 if pool is None:
-                    results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "missing", "blocking", expected_pool, None, "The ingress pool address is absent from ingress.poolAddress."))
+                    results.append(_result("workload.ingress_address_network", "workload", workload, OAC_APPS_REPOSITORY, path, "missing", "blocking", expected_pool, None, "The ingress pool address is absent from ingress.poolAddress."))
                 elif not _is_address_or_interface(pool):
-                    results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, f"The ingress pool address {pool!r} is not a valid IP address or interface."))
+                    results.append(_result("workload.ingress_address_network", "workload", workload, OAC_APPS_REPOSITORY, path, "value_mismatch", "blocking", expected_pool, pool, f"The ingress pool address {pool!r} is not a valid IP address or interface."))
                 elif network is None:
-                    results.append(_unknown("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, f"No VLAN matched {workload} and no matching workload network was found in oac-infra documentation or {ESI_NETWORKS_PATH}, so ingress pool address membership could not be checked.", expected_pool, actual=pool))
+                    results.append(_unknown("workload.ingress_address_network", "workload", workload, OAC_APPS_REPOSITORY, path, f"No VLAN matched {workload} and no matching workload network was found in oac-infra documentation or {ESI_NETWORKS_PATH}, so ingress pool address membership could not be checked.", expected_pool, actual=pool))
                 else:
                     network_reason = f" Selected {network['network_source']} ({network['network_subnet']})."
                     if "documented_cidr" in network and network["documented_cidr"] != network["network_subnet"]:
@@ -1466,9 +1466,9 @@ def _workload_value_checks(
                         )
                     evidence = {"network_source": network["network_source"]}
                     if not _address_in(pool, machine_network) and _address_in(pool, network["network_subnet"]):
-                        results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", expected_pool, pool, "The ingress pool address is on the expected network." + network_reason, evidence=evidence))
+                        results.append(_result("workload.ingress_address_network", "workload", workload, OAC_APPS_REPOSITORY, path, "declared_in_main", "info", expected_pool, pool, "The ingress pool address is on the expected network." + network_reason, evidence=evidence))
                     else:
-                        results.append(_result("workload.ingress_address_network", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_pool, pool, "The ingress pool address is on the wrong network." + network_reason, evidence=evidence))
+                        results.append(_result("workload.ingress_address_network", "workload", workload, OAC_APPS_REPOSITORY, path, "value_mismatch", "blocking", expected_pool, pool, "The ingress pool address is on the wrong network." + network_reason, evidence=evidence))
 
         hostnames = [record.get("hostname") for record in (nested_value(values, ("dns", "records")) or []) if isinstance(record, dict)]
         external_domain = effective_hcp_external_domain(hub_values_file)
@@ -1488,16 +1488,16 @@ def _workload_value_checks(
         ]
         expected_domains = {"baseDomain": base_domain, "hcpExternalDomain": external_domain}
         if not valid_domains:
-            results.append(_unknown("workload.dns_base_domain", "workload", workload, "CCI-MOC/oac-apps", path, "Hosted-cluster baseDomain, hcpExternalDomain and hcpInternalDomain are unavailable from the hub hosted-cluster defaults.", expected_domains))
+            results.append(_unknown("workload.dns_base_domain", "workload", workload, OAC_APPS_REPOSITORY, path, "Hosted-cluster baseDomain, hcpExternalDomain and hcpInternalDomain are unavailable from the hub hosted-cluster defaults.", expected_domains))
         elif not invalid:
             reason = (
                 "All DNS record hostnames use the hub hosted-cluster domains."
                 if hostnames
                 else "No dns.records are declared, so there are no hostnames to compare."
             )
-            results.append(_result("workload.dns_base_domain", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", expected_domains, hostnames, reason))
+            results.append(_result("workload.dns_base_domain", "workload", workload, OAC_APPS_REPOSITORY, path, "declared_in_main", "info", expected_domains, hostnames, reason))
         else:
-            results.append(_result("workload.dns_base_domain", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "blocking", expected_domains, hostnames, "Some DNS record hostnames do not use the hub hosted-cluster domains.", {"hostnames": invalid}))
+            results.append(_result("workload.dns_base_domain", "workload", workload, OAC_APPS_REPOSITORY, path, "value_mismatch", "blocking", expected_domains, hostnames, "Some DNS record hostnames do not use the hub hosted-cluster domains.", {"hostnames": invalid}))
 
         if not is_kubevirt_hosted(apps, environment.infra_cluster, workload):
             cluster_observation = infra.clusters.get(workload)
@@ -1709,7 +1709,7 @@ def _workload_value_checks(
             shortages = bool(shortage_reasons)
             if not pool_errors and not shortages and not unknown_reasons:
                 reason = " ".join(["Every node pool has enough matching inventory hosts.", *shared_reasons])
-                results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "declared_in_main", "info", pools, pool_results, reason, evidence=pool_evidence))
+                results.append(_result("workload.node_pool_hosts", "workload", workload, OAC_INFRA_REPOSITORY, "infra/inventory/00hosts.yaml", "declared_in_main", "info", pools, pool_results, reason, evidence=pool_evidence))
             elif not pool_errors and not shortages:
                 results.append(_result(
                     "workload.node_pool_hosts", "workload", workload, OAC_INFRA_REPOSITORY,
@@ -1728,7 +1728,7 @@ def _workload_value_checks(
                     reason += " " + " ".join(unknown_reasons)
                 if shared_reasons:
                     reason += " " + " ".join(shared_reasons)
-                results.append(_result("workload.node_pool_hosts", "workload", workload, "CCI-MOC/oac-infra", "infra/inventory/00hosts.yaml", "value_mismatch", "blocking", pools, pool_results, reason, evidence=pool_evidence))
+                results.append(_result("workload.node_pool_hosts", "workload", workload, OAC_INFRA_REPOSITORY, "infra/inventory/00hosts.yaml", "value_mismatch", "blocking", pools, pool_results, reason, evidence=pool_evidence))
 
             gpu_enabled = str(nested_value(values, ("clusterLabels", "massopen.cloud/feature-gpu"))).lower() == "true"
             gpu_hosts = [
@@ -1750,7 +1750,7 @@ def _workload_value_checks(
             }
             gpu_evidence = {"gpu_hosts": [host.get("name") for host in gpu_hosts]}
             if not gpu_enabled or gpu_hosts:
-                results.append(_result("workload.gpu_without_hosts", "workload", workload, "CCI-MOC/oac-apps", path, "declared_in_main", "info", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "GPU configuration is consistent with the inventory.", evidence=gpu_evidence))
+                results.append(_result("workload.gpu_without_hosts", "workload", workload, OAC_APPS_REPOSITORY, path, "declared_in_main", "info", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "GPU configuration is consistent with the inventory.", evidence=gpu_evidence))
             else:
                 unclassified_gpu_hosts = [
                     host for host in hosts
@@ -1778,7 +1778,7 @@ def _workload_value_checks(
                         next_action="Verify the hosts' resource classes in OpenStack.",
                     ))
                 else:
-                    results.append(_result("workload.gpu_without_hosts", "workload", workload, "CCI-MOC/oac-apps", path, "value_mismatch", "advisory", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "clusterLabels.massopen.cloud/feature-gpu is true, but no GPU hosts were found in the inventory.", evidence=gpu_evidence))
+                    results.append(_result("workload.gpu_without_hosts", "workload", workload, OAC_APPS_REPOSITORY, path, "value_mismatch", "advisory", {"gpu_host_count": "At least 1 when clusterLabels.massopen.cloud/feature-gpu is true"}, gpu_observed, "clusterLabels.massopen.cloud/feature-gpu is true, but no GPU hosts were found in the inventory.", evidence=gpu_evidence))
 
         placements_path = (
             f"values/{environment.infra_cluster}/local-cluster/acm-placements.yaml"
@@ -1943,12 +1943,12 @@ def _workload_value_checks(
             )
     uniqueness_cluster = next(iter(current), environment.infra_cluster)
     if values_parse_errors:
-        results.append(_unknown("workload.address_uniqueness", "workload", uniqueness_cluster, "CCI-MOC/oac-apps", "hosted-clusters/", "One or more hosted-cluster values files could not be parsed: " + ", ".join(values_parse_errors) + ".", "No address used by another cluster"))
+        results.append(_unknown("workload.address_uniqueness", "workload", uniqueness_cluster, OAC_APPS_REPOSITORY, "hosted-clusters/", "One or more hosted-cluster values files could not be parsed: " + ", ".join(values_parse_errors) + ".", "No address used by another cluster"))
     elif not duplicates:
-        results.append(_result("workload.address_uniqueness", "workload", uniqueness_cluster, "CCI-MOC/oac-apps", "hosted-clusters/", "declared_in_main", "info", "No address used by another cluster", usage, "No workload address is used by another cluster.", evidence={"address_rows": address_rows}))
+        results.append(_result("workload.address_uniqueness", "workload", uniqueness_cluster, OAC_APPS_REPOSITORY, "hosted-clusters/", "declared_in_main", "info", "No address used by another cluster", usage, "No workload address is used by another cluster.", evidence={"address_rows": address_rows}))
     else:
         other_clusters = sorted({cluster for uses in duplicates.values() for cluster, _ in uses})
-        results.append(_result("workload.address_uniqueness", "workload", uniqueness_cluster, "CCI-MOC/oac-apps", "hosted-clusters/", "value_mismatch", "blocking", "No address used by another cluster", duplicates, "Workload addresses are also used by: " + ", ".join(other_clusters) + ".", {"duplicates": duplicates}, {"address_rows": address_rows}))
+        results.append(_result("workload.address_uniqueness", "workload", uniqueness_cluster, OAC_APPS_REPOSITORY, "hosted-clusters/", "value_mismatch", "blocking", "No address used by another cluster", duplicates, "Workload addresses are also used by: " + ", ".join(other_clusters) + ".", {"duplicates": duplicates}, {"address_rows": address_rows}))
 
     # Duplicate addresses inside one workload cluster.
     internal_fields = (
@@ -1969,7 +1969,7 @@ def _workload_value_checks(
                     "workload.address_internal_duplicates",
                     "workload",
                     workload,
-                    "CCI-MOC/oac-apps",
+                    OAC_APPS_REPOSITORY,
                     path,
                     reason,
                     f"No address is used by more than one field of {workload}.",
@@ -2030,7 +2030,7 @@ def _workload_value_checks(
                     "workload.address_internal_duplicates",
                     "workload",
                     workload,
-                    "CCI-MOC/oac-apps",
+                    OAC_APPS_REPOSITORY,
                     path,
                     "declared_in_main",
                     "info",
@@ -2063,7 +2063,7 @@ def _workload_value_checks(
                 "workload.address_internal_duplicates",
                 "workload",
                 workload,
-                "CCI-MOC/oac-apps",
+                OAC_APPS_REPOSITORY,
                 path,
                 "value_mismatch",
                 "advisory",

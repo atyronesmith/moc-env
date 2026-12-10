@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -27,6 +29,53 @@ class DeferredCheck:
 DEFAULT_REGISTRY_PATH = (
     Path(__file__).parent / "data" / "environments.yaml"
 )
+CONFIG_ENV = "MOC_ENV_CONFIG"
+REPOSITORY_ROLES = (
+    "infra", "apps", "issues", "keycloak", "storage", "aws", "dns", "switches",
+)
+_REPOSITORY_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def config_path() -> Path:
+    """The configuration file: ``$MOC_ENV_CONFIG`` or the packaged default."""
+
+    override = os.environ.get(CONFIG_ENV, "").strip()
+    return Path(override).expanduser() if override else DEFAULT_REGISTRY_PATH
+
+
+def parse_repositories(value: Any) -> dict[str, str]:
+    """Validate the ``repositories`` section: every role maps to owner/name."""
+
+    if not isinstance(value, dict):
+        raise RegistryError("repositories must be a mapping of role to owner/name")
+    unknown = sorted(set(value) - set(REPOSITORY_ROLES))
+    if unknown:
+        raise RegistryError(f"repositories.{unknown[0]} is not a known repository role")
+    missing = [role for role in REPOSITORY_ROLES if role not in value]
+    if missing:
+        raise RegistryError(f"repositories.{missing[0]} is required")
+    repositories: dict[str, str] = {}
+    for role in REPOSITORY_ROLES:
+        name = value[role]
+        if not isinstance(name, str) or not _REPOSITORY_NAME.fullmatch(name):
+            raise RegistryError(f"repositories.{role} must be an owner/name string")
+        repositories[role] = name
+    if len(set(repositories.values())) != len(repositories):
+        raise RegistryError("repositories must name a different repository for each role")
+    return repositories
+
+
+def load_repositories(path: Path | str | None = None) -> dict[str, str]:
+    """Read and validate only the ``repositories`` section of the config file."""
+
+    path = config_path() if path is None else Path(path)
+    try:
+        document = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise RegistryError(f"could not load configuration {path}: {exc}") from exc
+    if not isinstance(document, dict):
+        raise RegistryError(f"configuration {path} must be a mapping")
+    return parse_repositories(document.get("repositories"))
 
 _ALLOWED_KEYS = {
     "issue",
@@ -41,6 +90,7 @@ _ALLOWED_ROOT_KEYS = {
     "environments",
     "cluster_scope",
     "boot_image_exempt_groups",
+    "repositories",
 }
 _ALLOWED_CLUSTER_SCOPE_KEYS = {"deployment_hub_patterns", "test_clusters"}
 
@@ -60,9 +110,8 @@ class EnvironmentRegistry:
     boot_image_exempt_groups: tuple[str, ...] = ()
 
     @classmethod
-    def load(
-        cls, path: Path | str = DEFAULT_REGISTRY_PATH
-    ) -> "EnvironmentRegistry":
+    def load(cls, path: Path | str | None = None) -> "EnvironmentRegistry":
+        path = config_path() if path is None else path
         try:
             document = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError) as exc:
@@ -95,6 +144,8 @@ class EnvironmentRegistry:
         if not isinstance(environments, dict):
             raise RegistryError("environments must be a mapping")
 
+        if "repositories" in document:
+            parse_repositories(document["repositories"])
         deployment_patterns, test_clusters = _cluster_scope(document.get("cluster_scope"))
         boot_image_exempt_groups = _string_list(
             document.get("boot_image_exempt_groups", ()),

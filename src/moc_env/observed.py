@@ -1,4 +1,4 @@
-"""Normalized observations from CCI-MOC repository configuration."""
+"""Normalized observations from MOC repository configuration."""
 
 from __future__ import annotations
 
@@ -801,7 +801,7 @@ def _body_links_issue(pull: dict[str, Any], environment: Environment) -> bool:
     if environment.issue_number is None:
         return False
     issue_url = (
-        f"https://github.com/CCI-MOC/MOC-issues/issues/"
+        f"https://github.com/{MOC_ISSUES_REPOSITORY}/issues/"
         f"{environment.issue_number}"
     )
     body = pull.get("body")

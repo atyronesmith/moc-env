@@ -15,6 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
+from .repositories import REPOSITORIES
+
 
 @dataclass(frozen=True)
 class CheckDescription:
@@ -54,7 +56,7 @@ class DescriptionContext:
 CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     "workload.kubevirt_infrastructure_cluster": CheckDescription(
         verifies=(
-            "Reads CCI-MOC/oac-apps hosted-clusters/{hub}/{workload}/values.yaml. "
+            "Reads {repo_apps} hosted-clusters/{hub}/{workload}/values.yaml. "
             "Requires platform.kubevirt.infraKubeConfigSecretName to end in "
             "-kubeconfig, identifying an infrastructure cluster. Requires its "
             "name in values/{hub}/local-cluster/hcp-config.yaml, the guest in "
@@ -70,7 +72,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "request.issue": CheckDescription(
         verifies=(
-            "Reads CCI-MOC/MOC-issues issue #{issue} through the GitHub issues "
+            "Reads {repo_issues} issue #{issue} through the GitHub issues "
             "API and inspects only its state field. The check passes when that "
             "state is `open`, which records the environment request as still "
             "open."
@@ -83,7 +85,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.inventory": CheckDescription(
         verifies=(
-            "Parses CCI-MOC/oac-infra infra/inventory/00hosts.yaml as YAML and "
+            "Parses {repo_infra} infra/inventory/00hosts.yaml as YAML and "
             "walks every Ansible group in every child group. The check passes "
             "when at least one group declares vars.cluster == `{hub}`; the "
             "host count does not affect the state."
@@ -96,7 +98,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "workload.inventory": CheckDescription(
         verifies=(
-            "Parses CCI-MOC/oac-infra infra/inventory/00hosts.yaml as YAML and "
+            "Parses {repo_infra} infra/inventory/00hosts.yaml as YAML and "
             "walks every Ansible group in every child group. The check passes "
             "when at least one group declares vars.cluster == `{workload}`; the "
             "host count does not affect the state."
@@ -109,7 +111,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.boot_image": CheckDescription(
         verifies=(
-            "Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and "
+            "Parses infra/inventory/00hosts.yaml in {repo_infra} and "
             "collects every boot_image_url inherited by the `{hub}` host group. "
             "The check passes when exactly one URL is declared and its filename "
             "contains `{hub}` or the oac-shortened `{hub_short}`; the generic "
@@ -125,7 +127,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "workload.boot_image": CheckDescription(
         verifies=(
-            "Parses infra/inventory/00hosts.yaml in CCI-MOC/oac-infra and "
+            "Parses infra/inventory/00hosts.yaml in {repo_infra} and "
             "collects every boot_image_url inherited by the `{workload}` host "
             "group. The check passes when exactly one URL is declared and its "
             "filename contains `{workload}`, its oac-shortened name, the parent "
@@ -142,7 +144,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     "workload.agent_labels_inputs": CheckDescription(
         verifies=(
             "Reads infra/inventory/00hosts.yaml and infra/update-agents.yaml in "
-            "CCI-MOC/oac-infra. Every `{workload}` host whose bm_management is "
+            "{repo_infra}. Every `{workload}` host whose bm_management is "
             "not `openstack` must declare both mac_addr and resource_class, and "
             "the check passes when none of those hosts is missing either field. "
             "resource_class is also compared with the node table in "
@@ -158,7 +160,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     "hub.agent_labels_inputs": CheckDescription(
         verifies=(
             "Reads infra/inventory/00hosts.yaml and infra/update-agents.yaml in "
-            "CCI-MOC/oac-infra. Every `{hub}` host whose bm_management is "
+            "{repo_infra}. Every `{hub}` host whose bm_management is "
             "not `openstack` must declare both mac_addr and resource_class, and "
             "the check passes when none of those hosts is missing either field. "
             "resource_class is also compared with the node table in "
@@ -173,7 +175,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.image_inventory": CheckDescription(
         verifies=(
-            "Reads hub-images/inventory.yml in CCI-MOC/oac-infra as YAML and "
+            "Reads hub-images/inventory.yml in {repo_infra} as YAML and "
             "looks for the all.children.{hub} key. The check passes when that "
             "key exists, whatever hosts or variables it contains."
         ),
@@ -184,7 +186,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.image_vars": CheckDescription(
         verifies=(
-            "Reads hub-images/group_vars/{hub}/vars.yml in CCI-MOC/oac-infra "
+            "Reads hub-images/group_vars/{hub}/vars.yml in {repo_infra} "
             "and requires six keys to be non-empty: cluster_domain_name, "
             "base_domain, machine_network, api_ip, ingress_ip and dns_ip. The "
             "check passes when all six are present."
@@ -197,7 +199,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.oidc_client": CheckDescription(
         verifies=(
-            "Parses HCL blocks in CCI-MOC/moc-keycloak main.tf and selects the "
+            "Parses HCL blocks in {repo_keycloak} main.tf and selects the "
             "block whose cluster_name equals `{keycloak_client}`. The check "
             "passes when openshift_redirect_uri equals `{hub_redirect_uri}` and "
             "client_secret_name equals `{hub_client_secret_name}`."
@@ -210,7 +212,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.hosted_cluster_defaults": CheckDescription(
         verifies=(
-            "Lists the CCI-MOC/oac-apps tree and requires the path "
+            "Lists the {repo_apps} tree and requires the path "
             "hosted-clusters/{hub}/values.yaml to exist. The check passes when "
             "that single path is present in `{ref}`."
         ),
@@ -221,7 +223,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.component_values": CheckDescription(
         verifies=(
-            "Lists the CCI-MOC/oac-apps tree and requires HCP configuration at "
+            "Lists the {repo_apps} tree and requires HCP configuration at "
             "either values/{hub}/hcp-config.yaml or "
             "values/{hub}/local-cluster/hcp-config.yaml. The check passes when "
             "at least one of those paths exists in `{ref}`; the file is never "
@@ -234,7 +236,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.local_cluster_values": CheckDescription(
         verifies=(
-            "Lists the CCI-MOC/oac-apps tree and requires {required_count} files "
+            "Lists the {repo_apps} tree and requires {required_count} files "
             "under values/{hub}/local-cluster/: {required_components}. Configured "
             "optional components ({optional_components}) must exist too, and the "
             "check passes only when every required and optional file is present "
@@ -248,7 +250,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.argocd_apps": CheckDescription(
         verifies=(
-            "Lists the CCI-MOC/oac-apps tree and requires "
+            "Lists the {repo_apps} tree and requires "
             "apps/{hub}/keycloak-oauth.yaml. The check passes when that Argo CD "
             "application manifest path exists in `{ref}`."
         ),
@@ -259,7 +261,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "workload.hosted_cluster_values": CheckDescription(
         verifies=(
-            "Lists the CCI-MOC/oac-apps tree and requires "
+            "Lists the {repo_apps} tree and requires "
             "hosted-clusters/{hub}/{workload}/values.yaml. The check passes when "
             "that path exists in `{ref}`."
         ),
@@ -271,7 +273,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "workload.component_values": CheckDescription(
         verifies=(
-            "Lists the CCI-MOC/oac-apps tree and counts files under "
+            "Lists the {repo_apps} tree and counts files under "
             "values/{hub}/{workload}/. The check passes when at least one file "
             "exists there in `{ref}`; there is no fixed required-file list."
         ),
@@ -282,7 +284,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.pure_storage_realm": CheckDescription(
         verifies=(
-            "Reads CCI-MOC/everpure-moc ansible/group_vars/all/realms.yaml and "
+            "Reads {repo_storage} ansible/group_vars/all/realms.yaml and "
             "selects the realms entry whose name equals `{hub}`. The check "
             "passes when subnet_vlan, subnet_prefix and s3_endpoint are all "
             "non-null."
@@ -294,7 +296,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "workload.pure_storage_realm": CheckDescription(
         verifies=(
-            "Reads CCI-MOC/everpure-moc ansible/group_vars/all/realms.yaml and "
+            "Reads {repo_storage} ansible/group_vars/all/realms.yaml and "
             "selects the realms entry whose name equals `{workload}`. The check "
             "passes when subnet_vlan, subnet_prefix and s3_endpoint are all "
             "non-null."
@@ -306,7 +308,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.moc_aws_oidc_cluster": CheckDescription(
         verifies=(
-            "Parses HCL blocks in CCI-MOC/moc-aws main.tf and looks for a block "
+            "Parses HCL blocks in {repo_aws} main.tf and looks for a block "
             "whose cluster_name equals `{hub}`. The check passes when such a "
             "block exists; its eso_writable_secret_prefixes are reported as "
             "context but nothing about them is required."
@@ -318,7 +320,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "workload.moc_aws_oidc_cluster": CheckDescription(
         verifies=(
-            "Parses HCL blocks in CCI-MOC/moc-aws main.tf and looks for a block "
+            "Parses HCL blocks in {repo_aws} main.tf and looks for a block "
             "whose cluster_name equals `{workload}`. The check passes when such "
             "a block exists; its eso_writable_secret_prefixes are reported as "
             "context but nothing about them is required."
@@ -330,7 +332,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.moc_aws_cert_manager_policy": CheckDescription(
         verifies=(
-            "Parses HCL blocks in CCI-MOC/moc-aws cert-manager-policies.tf and "
+            "Parses HCL blocks in {repo_aws} cert-manager-policies.tf and "
             "matches a block whose cluster_subdomain or policy_name names "
             "`{hub}` (policy_name is also tried with `-` replaced by `_`). The "
             "check passes when any block matches by name."
@@ -342,7 +344,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "workload.moc_aws_cert_manager_policy": CheckDescription(
         verifies=(
-            "Parses HCL blocks in CCI-MOC/moc-aws cert-manager-policies.tf and "
+            "Parses HCL blocks in {repo_aws} cert-manager-policies.tf and "
             "matches a block whose cluster_subdomain or policy_name names "
             "`{workload}` (policy_name is also tried with `-` replaced by `_`). "
             "The check passes when any block matches by name."
@@ -354,7 +356,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "hub.moc_aws_hosted_secret_prefix": CheckDescription(
         verifies=(
-            "Reads the CCI-MOC/moc-aws main.tf block whose cluster_name equals "
+            "Reads the {repo_aws} main.tf block whose cluster_name equals "
             "`{hub}` and inspects its eso_writable_secret_prefixes list. The "
             "check passes when `cluster/{hub}/hostedcluster/` is one of the "
             "listed prefixes."
@@ -367,7 +369,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     "hub.quay_oidc_client": CheckDescription(
         verifies=(
             "Reads the hub's Quay values and, when both the chart and "
-            "registry.oidc.enabled are true, checks CCI-MOC/moc-keycloak "
+            "registry.oidc.enabled are true, checks {repo_keycloak} "
             "client_quay.tf. The Keycloak client must be enabled, use standard "
             "flow, have client_id `quay-{hub}`, contain the callback URI built "
             "from registry.hostname, and declare the Secrets Manager secret "
@@ -394,7 +396,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     ),
     "workload.keycloak_oidc_client": CheckDescription(
         verifies=(
-            "Parses HCL blocks in CCI-MOC/moc-keycloak main.tf and selects the "
+            "Parses HCL blocks in {repo_keycloak} main.tf and selects the "
             "block whose cluster_name equals `{workload}`. The check passes when "
             "openshift_redirect_uri equals `{workload_redirect_uri}` and "
             "client_secret_name equals `{workload_client_secret_name}`."
@@ -407,7 +409,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     "workload.identity_provider": CheckDescription(
         verifies=(
             "Reads hosted-clusters/{hub}/{workload}/values.yaml in "
-            "CCI-MOC/oac-apps. When oauth.mocsso.enabled is not true the check "
+            "{repo_apps}. When oauth.mocsso.enabled is not true the check "
             "passes if oauth.identityProviders is a non-empty list; when it is "
             "true the moc-keycloak client must have cluster_name "
             "`{workload}`, openshift_redirect_uri `{workload_redirect_uri}` and "
@@ -449,7 +451,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
     "workload.address_uniqueness": CheckDescription(
         verifies=(
             "Reads every hosted-clusters/<hub>/<cluster>/values.yaml in "
-            "CCI-MOC/oac-apps and collects services.APIServer.ipAddress, "
+            "{repo_apps} and collects services.APIServer.ipAddress, "
             "ingress.poolAddress, services.APIServer.externalIpAddress and "
             "ingress.externalIpAddress for each cluster. The check passes when "
             "no address used by `{workloads}` is also used by a different "
@@ -466,7 +468,7 @@ CHECK_DESCRIPTIONS: dict[str, CheckDescription] = {
             "Reads services.APIServer.ipAddress, ingress.poolAddress, "
             "services.APIServer.externalIpAddress and "
             "ingress.externalIpAddress from "
-            "hosted-clusters/{hub}/{workload}/values.yaml in CCI-MOC/oac-apps. "
+            "hosted-clusters/{hub}/{workload}/values.yaml in {repo_apps}. "
             "Each value is parsed with the ipaddress module and compared across "
             "the four fields of that workload; the check passes when no address "
             "is used by more than one field, and reports an advisory when one is. "
@@ -694,6 +696,7 @@ def _values(check_id: str, context: DescriptionContext) -> dict[str, str]:
         "workload_client_secret_name": context.workload_client_secret_name
         or "an unknown workload client secret name",
         "vlan_clause": _vlan_clause(context, workload),
+        **{f"repo_{role}": repository for role, repository in REPOSITORIES.items()},
     }
 
 

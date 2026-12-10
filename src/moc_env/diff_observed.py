@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from .github import GitHubClient, GitHubError
+from .repositories import MOC_AWS_REPOSITORY, MOC_DNS_REPOSITORY
 
 
 def hosted_dns_facts(client: GitHubClient, report: dict[str, Any]) -> dict[str, str]:
@@ -30,7 +31,7 @@ def hosted_dns_facts(client: GitHubClient, report: dict[str, Any]) -> dict[str, 
     wildcards: dict[str, list[tuple[str, str]]] = {domain: [] for domain in domains}
     errors: list[str] = []
     try:
-        repository = "CCI-MOC/moc-dns"
+        repository = MOC_DNS_REPOSITORY
         for path in sorted(client.get_tree(repository)):
             if not path.startswith("zonefiles/") or not path.endswith(".zone"):
                 continue
@@ -50,7 +51,7 @@ def hosted_dns_facts(client: GitHubClient, report: dict[str, Any]) -> dict[str, 
     except GitHubError as exc:
         errors.append(str(exc))
     try:
-        repository = "CCI-MOC/moc-aws"
+        repository = MOC_AWS_REPOSITORY
         tree = client.get_tree(repository)
         for path in sorted(tree):
             if not path.endswith(".tf"):

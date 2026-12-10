@@ -201,6 +201,35 @@ uv run moc-env status bu-ist-demo
 
 Never put the token in a command-line argument or commit it to the repository.
 
+## Configuration file
+
+All settings live in one YAML file: the packaged
+`src/moc_env/data/environments.yaml`, or the file named by `MOC_ENV_CONFIG`.
+Its `repositories` section maps each role to the GitHub repository read for it:
+
+```yaml
+repositories:
+  infra: CCI-MOC/oac-infra
+  apps: CCI-MOC/oac-apps
+  issues: CCI-MOC/MOC-issues
+  keycloak: CCI-MOC/moc-keycloak
+  storage: CCI-MOC/everpure-moc
+  aws: CCI-MOC/moc-aws
+  dns: CCI-MOC/moc-dns
+  switches: CCI-MOC/ansible-switches
+```
+
+Every role is required. To read a fork or a renamed repository, copy the file,
+change the value, and point `MOC_ENV_CONFIG` at the copy:
+
+```sh
+cp src/moc_env/data/environments.yaml ~/moc-env.yaml
+MOC_ENV_CONFIG=~/moc-env.yaml uv run moc-env status bu-ist-demo
+```
+
+`--ref REPO=REF` and `--local REPO=PATH` accept a role (`apps`), a short name
+(`oac-apps`), or the full `owner/name`; unknown names are rejected.
+
 ## Recommended end-to-end workflow
 
 The normal workflow is: discover clusters, inspect current repository state,

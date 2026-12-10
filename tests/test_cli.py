@@ -809,7 +809,7 @@ class CliDispatchTest(unittest.TestCase):
                 "    issue: 123\n",
                 encoding="utf-8",
             )
-            with patch.object(cli, "DEFAULT_REGISTRY_PATH", registry_path):
+            with patch.dict(os.environ, {"MOC_ENV_CONFIG": str(registry_path)}):
                 exit_code, stdout, _ = self.run_cli(
                     [
                         "status",
@@ -847,7 +847,7 @@ class CliDispatchTest(unittest.TestCase):
                 "defaults:\n  issue: 666\n  bad-key: []\n",
                 encoding="utf-8",
             )
-            with patch.object(cli, "DEFAULT_REGISTRY_PATH", registry_path):
+            with patch.dict(os.environ, {"MOC_ENV_CONFIG": str(registry_path)}):
                 exit_code, stdout, stderr = self.run_cli(["list"])
 
         self.assertEqual(exit_code, 2)

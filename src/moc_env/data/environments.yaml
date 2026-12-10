@@ -1,3 +1,16 @@
+# GitHub repositories the checks read, keyed by role. Change a value to read a
+# fork or a renamed repository; the set of roles is fixed. Set MOC_ENV_CONFIG
+# to a copy of this file to override it without editing the package.
+repositories:
+  infra: CCI-MOC/oac-infra
+  apps: CCI-MOC/oac-apps
+  issues: CCI-MOC/MOC-issues
+  keycloak: CCI-MOC/moc-keycloak
+  storage: CCI-MOC/everpure-moc
+  aws: CCI-MOC/moc-aws
+  dns: CCI-MOC/moc-dns
+  switches: CCI-MOC/ansible-switches
+
 defaults:
   # All currently known local-cluster files remain required. To make a file
   # optional for one environment, list it in that environment's

@@ -1,4 +1,4 @@
-"""Read-only chart-to-cluster inventory for CCI-MOC/oac-apps."""
+"""Read-only chart-to-cluster inventory for the configured oac-apps repository."""
 
 from __future__ import annotations
 

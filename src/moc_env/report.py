@@ -17,6 +17,7 @@ from .text_table import (
     append_text_table as _append_text_table_impl,
     render_text_table as _render_text_table,
 )
+from .repositories import OAC_APPS_REPOSITORY, OAC_INFRA_REPOSITORY, short_name
 
 
 REPORT_TEXT_WIDTH = 100
@@ -331,7 +332,7 @@ def _markdown_sources_table(report: dict[str, Any]) -> list[str]:
         commit_url = f"https://github.com/{repository}/commit/{sha}"
         rows.append(
             [
-                repository.removeprefix("CCI-MOC/"),
+                short_name(repository),
                 ref,
                 MarkdownCell(f"[{sha[:7]}]({commit_url})") if sha else "—",
             ]
@@ -496,7 +497,7 @@ def _text_history_lines(report: dict[str, Any]) -> list[str]:
         return []
     lines = ["", "RECENT CHANGES", HISTORY_EXPLANATION]
     for link in links:
-        repository = link["repository"].removeprefix("CCI-MOC/")
+        repository = short_name(link["repository"])
         shared = " (shared by all clusters)" if link["shared"] else ""
         lines.append(f"  {repository} {link['path']}{shared} {link['url']}")
     return lines
@@ -508,7 +509,7 @@ def _markdown_history_lines(report: dict[str, Any]) -> list[str]:
         return []
     rows = [
         [
-            link["repository"].removeprefix("CCI-MOC/"),
+            short_name(link["repository"]),
             MarkdownCell(
                 _markdown_inline(link["path"])
                 + (" (shared by all clusters)" if link["shared"] else "")
@@ -525,7 +526,7 @@ def _markdown_history_lines(report: dict[str, Any]) -> list[str]:
 
 def _cache_header_lines(report: dict[str, Any]) -> list[str]:
     return [
-        f"{source['repository'].removeprefix('CCI-MOC/')}: from cache, fetched {source.get('fetched_at') or 'unknown'}"
+        f"{short_name(source['repository'])}: from cache, fetched {source.get('fetched_at') or 'unknown'}"
         for source in (report.get("metadata") or {}).get("sources", [])
         if source.get("from_cache")
     ]
@@ -1403,7 +1404,7 @@ def _render_text_body(
             )
         for number, check in enumerate(gaps, start=1):
             action = _action_description(check, report)
-            repository = check["repository"].removeprefix("CCI-MOC/")
+            repository = short_name(check["repository"])
             after = _dependency_action_numbers(
                 check, action_numbers, environment["infra_cluster"]
             )
@@ -1428,7 +1429,7 @@ def _render_text_body(
     open_pulls = _report_pulls(report, {"open"})
     pr_lines = []
     for pull in open_pulls:
-        repository = (_pull_field(pull, "repository") or "").removeprefix("CCI-MOC/")
+        repository = short_name(_pull_field(pull, "repository") or "")
         number = _pull_field(pull, "number")
         title = _pull_field(pull, "title")
         files = _pull_field(pull, "changed_files") or []
@@ -1967,7 +1968,7 @@ def _markdown_next_actions(
             action, detail_lines = structured
             if check.get("severity") == "advisory":
                 action += " (advisory)"
-        repository = check["repository"].removeprefix("CCI-MOC/")
+        repository = short_name(check["repository"])
         path_url = _markdown_check_url(report, check)
         path_label = _markdown_inline(check.get("path"))
         path = f"[{path_label}]({path_url})" if path_url else path_label
@@ -1988,7 +1989,7 @@ def _markdown_next_actions(
             document = guide["document"]
             heading = guide["heading"]
             guide_url = (
-                f"https://github.com/CCI-MOC/oac-apps/blob/main/{document}"
+                f"https://github.com/{OAC_APPS_REPOSITORY}/blob/main/{document}"
             )
             lines.append(
                 f"   Guide: [{document} → {heading}]"
@@ -2007,7 +2008,7 @@ def _markdown_manual_checks(report: dict[str, Any]) -> list[str]:
     for entry in entries:
         where = entry["where"]
         guide_url = (
-            f"https://github.com/CCI-MOC/oac-apps/blob/main/{where['document']}"
+            f"https://github.com/{OAC_APPS_REPOSITORY}/blob/main/{where['document']}"
         )
         lines.append(
             f"- **{entry['title']}** (phase {entry['phase']}) — {entry['why']} "
@@ -2105,7 +2106,7 @@ def _markdown_pull_requests(report: dict[str, Any]) -> list[str]:
             ]
             rows.append(
                 [
-                    repository.removeprefix("CCI-MOC/"),
+                    short_name(repository),
                     MarkdownCell(f"[#{number}]({url})"),
                     _pull_field(pull, "title"),
                     _pull_field(pull, "head_ref"),
@@ -2544,9 +2545,9 @@ def _render_environment_list_text_body(environments: list[dict[str, Any]]) -> st
             "Use the listed command for a hub- or workload-scoped status report.",
             "",
             "Sources:",
-            "  Hub clusters: CCI-MOC/oac-infra/hub-images/inventory.yml",
-            "  Workload clusters: CCI-MOC/oac-infra/infra/inventory/00hosts.yaml",
-            "                    CCI-MOC/oac-apps/hosted-clusters/<hub>/<name>/values.yaml",
+            f"  Hub clusters: {OAC_INFRA_REPOSITORY}/hub-images/inventory.yml",
+            f"  Workload clusters: {OAC_INFRA_REPOSITORY}/infra/inventory/00hosts.yaml",
+            f"                    {OAC_APPS_REPOSITORY}/hosted-clusters/<hub>/<name>/values.yaml",
         ]
     )
     return "\n".join(lines).rstrip() + "\n"
