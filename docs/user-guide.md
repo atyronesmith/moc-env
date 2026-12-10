@@ -24,24 +24,12 @@ view.
 | `moc-env completion bash` | Print a Bash completion script | No | No | No |
 | `moc-env completion zsh` | Print a Zsh completion script | No | No | No |
 | `moc-env status ENV` | Inspect one environment's current configuration state | Yes | With `--output` | No |
-| `moc-env status-hub ENV` | Inspect one environment's hub-cluster state | Yes | With `--output` | No |
-| `moc-env status-workload ENV` | Inspect one environment's workload-cluster state | Yes | With `--output` | No |
-| `moc-env charts` | Show chart groups, feature labels, per-cluster received charts, per-cluster value overrides, or a chart reference | Yes | With `--output` | No |
+| `moc-env status ENV --hub` | Inspect one environment's hub-cluster state | Yes | With `--output` | No |
+| `moc-env status ENV --workload [NAME]` | Inspect one environment's workload-cluster state | Yes | With `--output` | No |
+| `moc-env charts` | Show chart groups, feature labels, per-cluster received charts, or per-cluster value overrides | Yes | With `--output` | No |
 | `moc-env diff ENV_A ENV_B` | Compare two environments' repository structure | Yes | With `--output` | No |
-| `moc-env export-infra ENV` | Create a draft hub-cluster desired-state snapshot | Yes | With `--output` | No |
-| `moc-env export-workload ENV WORKLOAD` | Create a draft workload-cluster snapshot | Yes | With `--output` | No |
-| `moc-env export-environment ENV` | Create a draft Environment bundle | Yes | With `--output` | No |
-| `moc-env validate FILE` | Check a desired-state document locally | No | With `--output` | No |
-| `moc-env check-infra FILE` | Compare a hub-cluster document with merged `main` | Yes | With `--output` | No |
-| `moc-env check-workload FILE` | Compare a workload document with merged `main` | Yes | With `--output` | No |
-| `moc-env check-environment FILE` | Compare an Environment bundle with merged `main` | Yes | With `--output` | No |
-| `moc-env plan-infra FILE` | Produce a read-only repository change plan | Yes | With `--output` | No |
-| `moc-env refresh-doc-catalog` | Cache local MOC documentation sources | No | Yes, under cache | No |
-| `moc-env discover-values` | Reconcile local values with manual documentation | No | With `--output` | No |
-| `moc-env document-values` | Generate the chart-values reference | Yes | With `--output` | No |
-
-The Makefile also has gist targets. Those are explicit external actions and
-require the `gh` CLI; they are not part of the read-only inspection workflow.
+| `moc-env capture-live ENV` | Capture a read-only live snapshot with an existing `oc` session | Optional | New snapshot directory | No |
+| `moc-env verify-live ENV` | Compare declarations with a captured snapshot | Optional | With `--output` | No |
 
 ### Live snapshot progress
 
@@ -64,14 +52,14 @@ Required:
 
 - Python 3.11 or newer;
 - [uv](https://docs.astral.sh/uv/) with the committed lockfile;
-- Network access to `api.github.com` for environment listing, status, export,
-  comparison, planning, chart inventory, and chart-values reference commands;
-- Git for development and the local documentation-catalog workflow.
+- Network access to `api.github.com` for environment listing, status,
+  comparison, and chart inventory commands;
+- Git for development.
 
 Optional:
 
-- `gh` for the explicit gist targets;
-- `pandoc` and `curl` for `tools/md2html.sh`.
+- `gh`, as a token source (`gh auth token`);
+- `oc` with an existing login, for `capture-live` only.
 
 Install and verify:
 
@@ -98,8 +86,8 @@ make check
 ## Authentication
 
 The CLI can read public GitHub repositories without a token, but GitHub's
-unauthenticated REST quota is small. For repeated use, configure a read-only
-fine-grained personal access token or log in with GitHub CLI. When no token is
+unauthenticated REST quota is small. For repeated use, set a read-only
+fine-grained personal access token in `GITHUB_TOKEN` or log in with GitHub CLI. When no token is
 used, moc-env prints one warning with the remaining request quota after GitHub
 supplies that header. Pass `--no-auth` to force unauthenticated access.
 File contents are downloaded from `raw.githubusercontent.com` at the resolved
@@ -198,22 +186,13 @@ The token needs access to public repositories and these read-only permissions:
 
 Do not grant administration, workflow, interaction-limit, or write permissions.
 
-### Resolution order
+### Token resolution
 
 `moc-env` resolves a GitHub token in this order:
 
 1. `GITHUB_TOKEN`
-2. An explicitly configured Bitwarden selector
-3. `gh auth token` when GitHub CLI is installed and logged in
-4. The default Bitwarden secret UUID item in macOS Keychain service
-   `moc-env-github-token`
-5. Unauthenticated access
-
-Unavailable optional steps are skipped silently. If a direct token or explicitly
-selected Bitwarden source fails, the command fails rather than silently trying
-another source.
-
-### Direct token
+2. `gh auth token` when GitHub CLI is installed and logged in
+3. Unauthenticated access
 
 ```sh
 export GITHUB_TOKEN="github-token"
@@ -222,79 +201,10 @@ uv run moc-env status bu-ist-demo
 
 Never put the token in a command-line argument or commit it to the repository.
 
-### Selector file
-
-Copy the example:
-
-```sh
-cp .env.example .env
-```
-
-The file may contain non-secret selectors such as:
-
-```dotenv
-GITHUB_BWS_SECRET_ID=00000000-0000-0000-0000-000000000000
-BWS_ACCESS_TOKEN_KEYCHAIN_SERVICE=example-bws-access-token
-```
-
-It must not contain `GITHUB_TOKEN` or `BWS_ACCESS_TOKEN`. Real environment
-variables override `.env`.
-
-Use another selector file:
-
-```sh
-uv run moc-env status bu-ist-demo --env-file /path/to/selectors.env
-```
-
-### Bitwarden Secrets Manager
-
-Store a GitHub token in Bitwarden Secrets Manager as a secret whose key is
-`GITHUB_TOKEN`. Select it by UUID:
-
-```sh
-export GITHUB_BWS_SECRET_ID="00000000-0000-0000-0000-000000000000"
-uv run moc-env status bu-ist-demo
-```
-
-Or:
-
-```sh
-uv run moc-env status bu-ist-demo \
-  --bws-secret-id 00000000-0000-0000-0000-000000000000
-```
-
-The UUID is neither the GitHub token nor the Bitwarden machine token.
-
-To store the UUID in macOS Keychain:
-
-```sh
-/usr/bin/security add-generic-password -U \
-  -a "$(id -un)" \
-  -s moc-env-github-token \
-  -T /usr/bin/security \
-  -w
-```
-
-Paste the Bitwarden secret UUID at the prompt.
-
-The Bitwarden machine access token is resolved from `BWS_ACCESS_TOKEN` or macOS
-Keychain service `moc-env-bws-access-token`. Create or update that item with:
-
-```sh
-/usr/bin/security add-generic-password -U \
-  -a "$(id -un)" \
-  -s moc-env-bws-access-token \
-  -T /usr/bin/security \
-  -w
-```
-
-Paste the Bitwarden machine access token at the prompt.
-
 ## Recommended end-to-end workflow
 
-The normal workflow is: inspect current state, export a draft, review it,
-validate it, compare it with merged `main`, and optionally produce a read-only
-change plan.
+The normal workflow is: discover clusters, inspect current repository state,
+and enable shell completion for repeated use.
 
 ### 1. Discover environment clusters
 
@@ -309,8 +219,8 @@ path, and environment-level status command.
 
 Use the environment base name from the `environment` field, such as
 `bu-ist-demo`. Each row's `status_command` selects the matching scoped command:
-`moc-env status-hub ENV` for a hub row and `moc-env status-workload ENV` for a
-workload row. Use `moc-env status ENV` for the environment-level report that
+`moc-env status ENV --hub` for a hub row and
+`moc-env status ENV --workload workloadN` for a workload row. Use `moc-env status ENV` for the environment-level report that
 includes both scopes.
 
 ### 2. Inspect current repository state
@@ -353,14 +263,18 @@ writes to another repository or opens a PR.
 Run a hub-scoped report:
 
 ```sh
-uv run moc-env status-hub bu-ist-demo
+uv run moc-env status bu-ist-demo --hub
 ```
 
-Run a workload-scoped report:
+Run a workload-scoped report for every workload, or for one:
 
 ```sh
-uv run moc-env status-workload bu-ist-demo
+uv run moc-env status bu-ist-demo --workload
+uv run moc-env status bu-ist-demo --workload workload1
 ```
+
+`--hub` and `--workload` are mutually exclusive. Put the environment before
+`--workload`, because `--workload` takes an optional value.
 
 Compare two environments:
 
@@ -383,18 +297,16 @@ command's usual default. If the extension names a format the command does not
 support, moc-env keeps the default and prints a warning naming the file. An
 explicit `--format` always wins.
 
-### Chart inventory and reference
+### Chart inventory
 
 `moc-env charts` reads every chart placement, feature label, and values file it
-can determine from `oac-apps`. It has five views:
+can determine from `oac-apps`. It has three views:
 
 | View | Command | Contents |
 |---|---|---|
 | `summary` (default) | `moc-env charts` | Workload and hub matrices, feature and group chart lists, and charts not deployed by GitOps |
 | `cluster` | `moc-env charts --view cluster ENV` | One section per cluster with its ApplicationSet, placement, feature label, values files, and unmet required values |
 | `overrides` | `moc-env charts --view overrides ENV` | One section per cluster with only the chart values that differ from the chart defaults, plus counts of restated values |
-| `reference` | `moc-env charts --view reference` | Hub and workload chart groups, optional features with their labels, and one values table per deployed chart |
-| `page` | `moc-env charts --view page` | One Markdown page combining the summary tables, the per-cluster changed and added values, and the per-chart values reference |
 
 Limit the inventory to one environment or workload:
 
@@ -433,22 +345,8 @@ lists whole-repository charts that no ApplicationSet or drop-in installs; the
 library section lists dependency-only charts. These are repository facts, not
 live cluster state.
 
-Generate the Markdown reference and optionally restrict only its chart tables:
-
-```sh
-uv run moc-env charts --view reference \
-  --output reports/chart-reference.md
-uv run moc-env charts --view reference \
-  --chart hcp-config --chart hosted-ingress --chart metallb \
-  --output reports/chart-reference-sample.md
-```
-
-`--chart` is repeatable. In the reference view it limits the Chart reference
-entries; the hub, workload, feature, baseline, and drop-in lists still describe
-the full repository. A filtered reference report states `Showing N of M
-deployed charts (filtered with --chart)`, and its footer separates those
-omitted by the filter from undeployed and library charts. In the overrides
-view, `--chart` limits the charts compared for each cluster.
+In the overrides view, `--chart NAME` limits the charts compared for each
+cluster; it is repeatable.
 
 The overrides view takes each chart's value files from the manifest that
 deploys it: the `valueFiles` entries in hub and managed ApplicationSet
@@ -466,11 +364,9 @@ JSON reports it as `{"chart", "reason"}`. This view does not cover Helm
 parameters set inside an ApplicationSet, defaults supplied by a chart
 dependency, kustomize applications, or the hosted-cluster chart itself.
 
-Reference output is deterministic. The header includes a `Generated by:` code
-block with the normalized `moc-env` command and shell-quoted arguments, so the
-report can be reproduced without recording a timestamp. Use repeatable
-`--ref REPO=REF` options, for example `--ref oac-apps=pull/246/head`, to read a
-non-default ref; the footer records the resolved commit.
+Use repeatable `--ref REPO=REF` options, for example
+`--ref oac-apps=pull/246/head`, to read a non-default ref; the footer records
+the resolved commit.
 
 Use repeatable `--local REPO=PATH` options to read a checkout already on disk
 with no network access and no credential lookup, for example
@@ -480,55 +376,8 @@ directory is not a Git checkout or `HEAD` cannot be read. Naming the same
 repository in both `--local` and `--ref` is an error. Every charts view and
 format supports `--local`; the option is not available on other commands.
 
-The page view produces a single Markdown document a reader can generate on
-demand. It has YAML front matter with the title `oac-apps charts and values by
-cluster`, no level-one heading, and four sections: which clusters get which
-charts, the values set for each cluster, the chart values reference, and the
-page's coverage limits. Values and file paths are code spans so typographic
-Markdown processing keeps them literal, and every chart link targets exactly
-one chart heading. If any value contains Liquid syntax (`{{` or `{%`), the page
-wraps its body in `{% raw %}` and `{% endraw %}` tags.
-
-`--view page` supports Markdown only: omitting `--format` renders Markdown and
-`--format markdown` is accepted, while `--format text` and `--format json` stop
-with an error. `--chart` and `--workload` are also rejected because the page
-always describes the selected deployment clusters in full. Cluster selection
-is the same as for the other views, including `--all-clusters` and a named
-environment, and `--output page.md` writes the page to a file. The page records
-the resolved commit instead of a generation date, so the same `oac-apps` commit
-and arguments produce identical bytes.
-
-Each chart table uses the chart's own `values.yaml`:
-
-- `Key` is the dotted setting path.
-- `Default` is the declared default; `(section)` marks a mapping with child
-  rows, and `(commented out)` marks a commented-out key block.
-- `Required` is `yes` for an unconditional Helm `required` call, or
-  `conditional (when ...)` when the enclosing `if`, `with`, or `range`
-  expression is known.
-- `Description` is the comment beside the key. Blank means upstream has no
-  comment, not that the setting is unimportant.
-
-Blocks following a key are rendered as `Example for <key>`. A comment block
-that parses as YAML with a single top-level key absent from `values.yaml` is
-treated as a commented-out key: it receives a table row with the default
-`(commented out)` and is rendered as an example. Comments that are not key
-examples remain under `Other comments in values.yaml`. Text inside fenced code
-blocks is not rewritten.
-
-In Markdown, repository text is HTML-escaped outside code spans, path
-placeholders are code-spanned, and the tables use backticked keys and defaults.
-The hub section defines the ApplicationSet arrow and explains that per-hub
-drop-ins are Applications checked in under `apps/<hub>/`.
-
-After writing a reference report, moc-env prints a warning to stderr for every
-required or conditional key whose `Description` is blank, grouped by chart and
-limited to the charts shown. These are upstream documentation gaps; the
-generator does not invent descriptions.
-
-The reference defaults to Markdown. The summary, cluster, and overrides views
-default to text. All four views support `--format text`, `--format markdown`,
-and `--format json`.
+All three views default to text and support `--format text`,
+`--format markdown`, and `--format json`.
 
 ## Reading a status report
 
@@ -801,257 +650,14 @@ completion is attached to the command name `moc-env`; with
 
 Completion supplies top-level command names and follows each command's parser
 definition. Tab offers environment names wherever a command accepts one,
-including both arguments of `diff`, the optional environment of the `status`
-commands, and the environment arguments of the `export-*` commands. It also
-supplies workload-cluster names for `export-workload` and the
-`status-workload --workload` option. After a command name, Tab also offers that
+including both arguments of `diff`, the optional environment of `status`, and
+the environment arguments of `charts` and the live commands. It also supplies
+workload-cluster names for the `--workload` option of `status`, `charts`, and
+the live commands. After a command name, Tab also offers that
 command's options, taken from the same parser that renders `--help`; options
 with a fixed choice list, such as `--format`, complete their values as well.
-File-valued arguments such as `--output`, `--env-file`, `--repository-root`,
-and `--cache-root` use normal filesystem completion, as do the YAML path
-arguments of `validate`, `check-infra`, `check-workload`,
-`check-environment`, and `plan-infra`.
-
-### 4. Export draft desired-state documents
-
-Export the hub cluster:
-
-```sh
-uv run moc-env export-infra bu-ist-demo \
-  --output desired-state/infra-clusters/bu-ist-demo-infra.yaml
-```
-
-Export a workload cluster:
-
-```sh
-uv run moc-env export-workload bu-ist-demo workload0 \
-  --output desired-state/workload-clusters/bu-ist-demo-workload0.yaml
-```
-
-Export an Environment bundle that references the hub and workloads:
-
-```sh
-uv run moc-env export-environment bu-ist-demo \
-  --output desired-state/environments/bu-ist-demo.yaml
-```
-
-Exports are drafts for review. They record repository, path, ref, value, and
-confidence. They do not establish deployment or health.
-
-Workload exports accept the short name, such as `workload1`, or the full cluster
-name discovered in the environment's inventory. Environment bundles include all
-discovered workloads in sorted order; hub-only environments have an empty
-`workloadClusters` list. Exports do not invent a `workload0` entry when it is
-absent from the inventory.
-
-Environment comparisons check workload membership in both directions, including
-unexpected observed workloads when the desired list is empty. Inventory
-placeholders do not count as present groups; a real group with zero hosts does.
-
-In this guide, “export” means extracting a deterministic snapshot from current
-repository evidence into a local YAML draft.
-
-### 5. Review and edit the YAML
-
-Open the generated files and review:
-
-- names and parent/child references;
-- inventory hosts and boot images;
-- non-OpenStack host `mac_addr` and `resource_class` inputs used by
-  `infra/update-agents.yaml`;
-- `resource_class` values against `docs/hardware-and-network-configuration.md`
-  as an advisory comparison when the host's node name appears in that document's
-  resource-class table, not as a required value or default;
-- domain and machine network;
-- chart variables;
-- component and application paths;
-- provenance and confidence;
-- explicit `present: false` or unsupported values.
-
-Keep the source metadata intact when changing a reviewed value. If an item is
-unsupported or ambiguous, leave it explicit rather than inventing a value.
-
-### 6. Validate locally
-
-Validate each document:
-
-```sh
-uv run moc-env validate \
-  desired-state/infra-clusters/bu-ist-demo-infra.yaml
-
-uv run moc-env validate \
-  desired-state/workload-clusters/bu-ist-demo-workload0.yaml
-
-uv run moc-env validate \
-  desired-state/environments/bu-ist-demo.yaml
-```
-
-Validation checks schema, provenance, naming, references, syntax, unknown
-fields, and secret-like field names. It is local and does not call GitHub.
-
-Write a Markdown validation report:
-
-```sh
-uv run moc-env validate \
-  desired-state/environments/bu-ist-demo.yaml \
-  --format markdown \
-  --output reports/bu-ist-demo-environment-validation.md
-```
-
-An invalid document exits with code `2`.
-
-### 7. Compare with merged `main`
-
-Compare each reviewed document:
-
-```sh
-uv run moc-env check-infra \
-  desired-state/infra-clusters/bu-ist-demo-infra.yaml
-
-uv run moc-env check-workload \
-  desired-state/workload-clusters/bu-ist-demo-workload0.yaml
-
-uv run moc-env check-environment \
-  desired-state/environments/bu-ist-demo.yaml
-```
-
-Write Markdown reports:
-
-```sh
-uv run moc-env check-infra \
-  desired-state/infra-clusters/bu-ist-demo-infra.yaml \
-  --format markdown \
-  --output reports/bu-ist-demo-infra-comparison.md
-
-uv run moc-env check-workload \
-  desired-state/workload-clusters/bu-ist-demo-workload0.yaml \
-  --format markdown \
-  --output reports/bu-ist-demo-workload0-comparison.md
-
-uv run moc-env check-environment \
-  desired-state/environments/bu-ist-demo.yaml \
-  --format markdown \
-  --output reports/bu-ist-demo-environment-comparison.md
-```
-
-Hard differences exit with code `1`. An open PR by itself exits with code `0`
-because it is evidence of work in progress, not a comparison failure.
-
-### 8. Produce a read-only change plan
-
-After the desired state validates, plan the repository changes:
-
-```sh
-uv run moc-env plan-infra \
-  desired-state/infra-clusters/bu-ist-demo-infra.yaml
-```
-
-Write JSON or Markdown:
-
-```sh
-uv run moc-env plan-infra \
-  desired-state/infra-clusters/bu-ist-demo-infra.yaml \
-  --format json
-
-uv run moc-env plan-infra \
-  desired-state/infra-clusters/bu-ist-demo-infra.yaml \
-  --format markdown \
-  --output reports/bu-ist-demo-infra-plan.md
-```
-
-The plan maps:
-
-| Comparison result | Planned operation |
-|---|---|
-| `missing_from_main` | `create` |
-| `value_mismatch` | `update` |
-| `unexpected_in_main` | `delete` |
-| `unsupported_check` or `ambiguous` | `manual_review` |
-
-Each planned operation records repository, base ref, branch, path, field,
-operation, desired value, current value, reason, and dependencies. The default
-uses one deterministic branch per repository.
-
-`plan-infra` is read-only. It does not create branches, commits, worktrees,
-pushes, pull requests, comments, approvals, or merges. A successfully produced
-plan exits with code `0`, even when changes are planned. Matches and open PRs
-are not converted into repository operations.
-
-## Chart-values documentation workflow
-
-This workflow generates the broader, topic-first values guide from manual
-definitions plus discovery. For the per-chart tables built directly from each
-chart's `values.yaml`, use `moc-env charts --view reference` described in
-[Chart inventory and reference](#chart-inventory-and-reference). The
-documentation tools here use a local clone of `oac-apps` and a local cache.
-
-### 1. Refresh cached source documents
-
-```sh
-uv run moc-env refresh-doc-catalog
-```
-
-By default, this expects local repository clones under `../MOC`. Override the
-root and cache:
-
-```sh
-uv run moc-env refresh-doc-catalog \
-  --repository-root /path/to/MOC \
-  --cache-root .cache/doc-catalog
-```
-
-The command records repository HEADs, content hashes, cached documents, and
-extracts under `.cache/doc-catalog/`. It reads local Git clones and does not
-fetch or mutate them.
-
-### 2. Reconcile discovered values
-
-```sh
-uv run moc-env discover-values \
-  --repository-root /path/to/MOC
-```
-
-The report identifies:
-
-- variables that need manual definitions;
-- manual entries with no current repository occurrence;
-- changed or missing evidence;
-- default conflicts;
-- unsupported YAML files.
-
-Write a report:
-
-```sh
-uv run moc-env discover-values \
-  --output reports/chart-values-discovery.md
-```
-
-### 3. Add or review manual definitions
-
-Manual definitions live in `docs/variables/*.yaml`. A definition provides the
-reviewed explanation, topic, default, relationships, warnings, and source IDs.
-Sources are registered in `docs/sources.yaml`.
-
-Discovery never edits manual definitions.
-
-### 4. Generate the reference
-
-```sh
-uv run moc-env document-values \
-  --output reports/chart-values.md
-```
-
-Optionally render a standalone HTML page:
-
-```sh
-tools/md2html.sh \
-  reports/chart-values.md \
-  reports/chart-values.html \
-  "Chart Configuration Reference"
-```
-
-The HTML helper requires `pandoc` and `curl`. It downloads the GitHub Markdown
-stylesheet once into `.cache/github-markdown.css`.
+File-valued arguments such as `--output`, `--snapshot`, and
+`--repository-root` use normal filesystem completion.
 
 ## Make targets
 
@@ -1073,21 +679,6 @@ make sample-reports
 or file path. Use `make cli ARGS="--help"` for the CLI's command help.
 `UV` selects the uv executable (default `uv`); `COMPLETION_SHELL` and
 `COMPLETION_RC` configure `completion-init` as described above.
-
-Desired-state commands, with explicit input and output paths:
-
-```sh
-make cli ARGS="export-infra oac-prod --output desired-state/infra-clusters/oac-prod-infra.yaml"
-make cli ARGS="export-workload oac-prod workload0 --output desired-state/workload-clusters/oac-prod-workload0.yaml"
-make cli ARGS="validate desired-state/infra-clusters/oac-prod-infra.yaml"
-make cli ARGS="validate desired-state/infra-clusters/oac-prod-infra.yaml --format markdown --output reports/oac-prod-validation.md"
-make cli ARGS="check-infra desired-state/infra-clusters/oac-prod-infra.yaml"
-make cli ARGS="check-infra desired-state/infra-clusters/oac-prod-infra.yaml --format markdown --output reports/oac-prod-infra-comparison.md"
-make cli ARGS="plan-infra desired-state/infra-clusters/oac-prod-infra.yaml"
-make cli ARGS="plan-infra desired-state/infra-clusters/oac-prod-infra.yaml --format markdown --output reports/oac-prod-infra-plan.md"
-make cli ARGS="check-workload desired-state/workload-clusters/oac-prod-workload0.yaml"
-make cli ARGS="check-workload desired-state/workload-clusters/oac-prod-workload0.yaml --format markdown --output reports/oac-prod-workload0-comparison.md"
-```
 
 To skip pull-request discovery, include `--no-prs` in the CLI arguments, for
 example `make cli ARGS="status oac-prod --format markdown --no-prs"`.
@@ -1113,44 +704,9 @@ Most commands support `--format` and `--output`:
 
 - fleet status and environment lists: text, JSON;
 - environment status reports: text, JSON, Markdown;
-- validation reports: text, JSON, Markdown;
-- comparison reports: text, JSON, Markdown;
-- change plans: text, JSON, Markdown;
-- documentation refresh: text, JSON;
-- discovery reports: text, JSON, Markdown;
-- chart inventory and reference: text, JSON, Markdown (reference defaults to Markdown);
-- chart-values reference: Markdown;
-- exports: YAML.
-
-### Redacting a report
-
-Reports are unredacted by default for local inspection. When a report will be
-shared or published, add `--redact`:
-
-```sh
-export MOC_ENV_REDACTION_KEY="$(openssl rand -hex 32)"
-moc-env status oac-prod --format markdown --redact \
-  --output reports/oac-prod-redacted.md
-```
-
-Redaction replaces IPv4 and IPv6 addresses, MAC addresses, hardware node names,
-and personal identifiers with stable keyed tokens such as `ip:4a1b9c2d3e`.
-Repository names, paths, chart names, commit SHAs, environment names, and
-role-and-ordinal host names such as `control-0` stay visible. Live
-verification reports also redact live node names, the capturing user recorded
-in the snapshot manifest, and the cluster API hostname. The result is
-useful for review and diffing, but exact identifiers require running the
-command yourself without `--redact`.
-
-The key comes from `MOC_ENV_REDACTION_KEY` or `--redact-key-file`. Use
-`--redact-term TERM` for a host name that is not carried in a `node_name`-style
-field. Keep the key stable between publications so tokens remain comparable;
-rotating it changes every token. Never publish without a key: the command fails
-rather than falling back to an unkeyed hash.
-
-For automated publishing, set `MOC_ENV_REQUIRE_REDACTION=1`. Report output then
-fails unless `--redact` is present. Scan the rendered files with
-`python tools/check_redaction.py SITE_DIR` before uploading them.
+- environment comparisons: text, JSON, Markdown;
+- chart inventory: text, JSON, Markdown;
+- live verification reports: text, JSON, Markdown.
 
 Status-specific options:
 
@@ -1194,14 +750,14 @@ reported as unavailable.
 
 GitHub-reading commands also accept the mutually exclusive `--offline` and
 `--refresh` cache options described in [Authentication](#authentication).
-`--no-prs` is available for status, comparison, and planning commands.
+`--no-prs` is available on `status`.
 
 Exit codes:
 
 | Result | Code |
 |---|---:|
-| Successful report, diff, export, plan, validation, or comparison without hard differences | `0` |
-| Hard desired-state comparison difference, or a status gap matching `--fail-on` | `1` |
+| Successful report or diff | `0` |
+| Status gap matching `--fail-on`, chart inventory errors, or live drift | `1` |
 | Invalid input, GitHub failure, offline cache miss, parse failure, or output-file failure | `2` |
 
 With the default `--fail-on never`, missing configuration in a status report
@@ -1212,15 +768,8 @@ gate; `--fail-on` is an explicit opt-in for automation.
 
 | Path | Purpose |
 |---|---|
-| `desired-state/infra-clusters/` | Reviewed hub-cluster YAML documents |
-| `desired-state/workload-clusters/` | Reviewed workload-cluster YAML documents |
-| `desired-state/environments/` | Reviewed Environment bundles |
-| `reports/` | Generated Markdown, JSON, HTML, and comparison artifacts |
-| `docs/variables/` | Manual chart-value definitions |
-| `docs/sources.yaml` | Registered documentation sources and stable source IDs |
-| `.cache/doc-catalog/` | Local documentation catalog, extracts, and values cache |
-| `.cache/github-markdown.css` | Downloaded stylesheet used by `tools/md2html.sh` |
-| `tools/md2html.sh` | Standalone HTML renderer for the chart-values guide |
+| `reports/` | Generated Markdown, JSON, and comparison artifacts |
+| `snapshots/` | Default `capture-live` output; contains cluster identities and must not be committed |
 
 Generated files under `reports/` are artifacts for review. They are not proof
 of deployment or health.
@@ -1237,18 +786,7 @@ of deployment or health.
 | `pr_merged` | A relevant pull request has been merged |
 | `declared_in_main` | Relevant configuration is present in a merged `main` branch |
 
-Desired-state comparisons also use:
-
-| State | Meaning |
-|---|---|
-| `matches_main` | Reviewed desired value matches merged `main` |
-| `missing_from_main` | Desired value is absent from merged `main` |
-| `value_mismatch` | Desired and current values differ |
-| `unexpected_in_main` | Current repository has a value the desired state omits |
-| `unsupported_check` | Desired or observed value is not supported |
-| `ambiguous` | Current evidence supports more than one value |
-
-Open pull requests are not treated as merged desired state.
+Open pull requests are not treated as merged configuration.
 
 ## Severity and phases
 
@@ -1280,9 +818,6 @@ Overall status states are:
 | Status | `CONFIGURATION IN PROGRESS` | At least one blocking gap exists |
 | Status | `DECLARED IN MAIN` | Checks exist and none are blocking |
 | Status | `NOT CONFIGURED` | No checks were produced |
-| Comparison | `DIFFERENCES FOUND` | At least one hard difference exists |
-| Comparison | `CONFIGURATION IN PROGRESS` | No hard difference, but relevant work is open in a PR |
-| Comparison | `MATCHES MAIN` | Reviewed desired state matches merged `main` |
 
 ## Troubleshooting
 
@@ -1331,45 +866,7 @@ repository.
 
 ### Pull-request calls are too expensive
 
-Use `--no-prs` for status, comparison, or planning commands when PR state is
-not required.
-
-### Chart reference warns about missing descriptions
-
-The warning lists required or conditional keys whose upstream `values.yaml`
-has no comment. It is an upstream documentation gap, not a rendering failure.
-Fix it by adding a comment beside the key in `oac-apps`; moc-env does not
-invent descriptions. Use `--chart NAME` to focus the reference and warning on
-one or more charts.
-
-### A chart key appears as "(commented out)" or "(section)"
-
-`(commented out)` means an unassigned comment block parses as YAML with a
-top-level key that is absent from the active `values.yaml`; the original block
-is shown under `Example for <key>`. `(section)` means the key is a mapping with
-child rows, so it has no scalar default of its own. Neither marker changes the
-chart or the upstream file.
-
-### Local documentation repository not found
-
-`refresh-doc-catalog` and `discover-values` expect local clones under `../MOC`
-by default. Pass `--repository-root /path/to/MOC`.
-
-### Desired-state validation fails
-
-Read the validation report. Common causes are naming mismatches, missing
-provenance, duplicate keys, invalid IP/CIDR values, unsupported required values,
-and secret-like field names.
-
-### Comparison reports differences
-
-Inspect desired and current values in the report. An open PR is reported
-separately and is not treated as a hard difference by itself.
-
-### Planning cannot determine provenance
-
-`plan-infra` derives repository and path from desired-state provenance. Keep
-source metadata intact when editing exported YAML.
+Use `--no-prs` on `status` when PR state is not required.
 
 ## Safety boundaries
 
@@ -1378,13 +875,10 @@ Current commands do not:
 - mutate MOC repositories;
 - create branches, commits, worktrees, or pull requests;
 - approve, merge, close, comment on, or force-push a PR;
-- connect to a live OpenShift or Argo CD cluster;
+- connect to a live OpenShift or Argo CD cluster, except `capture-live`, which
+  runs read-only `oc get` with an existing session;
 - claim deployment, health, or compliance.
 
 Reports remain local unless you deliberately publish them with an external
-tool such as `gh gist create`. No Make target publishes reports. Use
-`--redact` and `tools/check_redaction.py` before publishing anything outside
-the workstation. Published reports should be repository-based only; run
-`tools/check_public_reports.py` to reject embedded `oc` or `kubectl` runbook
-commands. See [Report redaction](commands.md#report-redaction) and
-[Public report policy](commands.md#public-report-policy).
+tool. No Make target publishes reports. Reports and snapshots contain real
+cluster names and addresses; review them before sharing.

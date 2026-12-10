@@ -39,28 +39,11 @@ values/<hub-cluster>/<hosted-cluster>/
   Values for charts installed into that hosted workload cluster.
 ```
 
-## Compatibility with existing commands
+## Compatibility naming
 
-The existing `export-infra`, `check-infra`, `plan-infra`, and `InfraCluster`
-names remain compatible with already-generated documents. The JSON environment
-key `infra_cluster` is also unchanged for report consumers. New user-facing
-check display names and documentation use **hub cluster** terminology. A later
-schema migration can introduce `HubCluster`, `export-hub`, and `check-hub`
-names while preserving aliases.
-
-The Environment bundle uses `hubCluster`:
-
-```yaml
-apiVersion: moc-env/v1alpha1
-kind: Environment
-metadata:
-  name: bu-ist-demo
-spec:
-  issue: https://github.com/CCI-MOC/MOC-issues/issues/666
-  hubCluster: bu-ist-demo-infra
-  workloadClusters:
-    - bu-ist-demo-workload0
-```
+The JSON environment key `infra_cluster` is unchanged for report consumers.
+User-facing check display names and documentation use **hub cluster**
+terminology.
 
 ## Chart inventory
 
@@ -69,32 +52,13 @@ spec:
 ```sh
 uv run moc-env charts
 uv run moc-env charts --view cluster bu-ist-demo
-uv run moc-env charts --view reference
+uv run moc-env charts --view overrides bu-ist-demo
 ```
 
 The summary view shows which baseline and optional feature charts each workload
 cluster receives, plus the fixed charts, compliance group, and per-hub drop-ins
 for each hub. The cluster view resolves the ApplicationSet and placement behind
 every received chart, the feature label or `drop-in` marker, the values files
-that apply, and any unmet required values. The reference view lists the hub and
-workload chart groups, each optional feature and its `clusterLabels` entry, and
-the settings declared by every deployed chart. It reports declared repository
-configuration, not live cluster state.
-
-## Chart-values documentation
-
-`moc-env document-values` explains values by scope, chart, type, and source:
-
-```sh
-uv run moc-env document-values
-```
-
-The generated Markdown is environment-independent. It distinguishes hub-wide
-values, hub local-cluster values, hosted-cluster-default values, hosted-cluster
-values, and workload-component values. It aggregates each key across all
-values files, explains its role in the deployment, and links to a representative
-source file. It deliberately does not print a particular environment's current
-values.
-
-This documentation is observational. It does not replace upstream Helm chart
-documentation or the review process for changing values.
+that apply, and any unmet required values. The overrides view lists the chart
+values each cluster changes or adds relative to the chart defaults. It reports
+declared repository configuration, not live cluster state.

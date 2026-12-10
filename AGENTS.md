@@ -1,0 +1,46 @@
+# AGENTS.md
+
+Guidance for coding agents working in this repository.
+
+## What this is
+
+`moc-env` is a read-only Python CLI for MOC hub and hosted (workload) clusters.
+It reports repository configuration state from public CCI-MOC GitHub
+repositories (`status`, `charts`, `diff`, `list`) and compares declarations with
+an opt-in live snapshot (`capture-live`, `verify-live`). Direction: day-2
+operations; see `docs/design/2026-12-10-ops-refocus-plan.md`.
+
+## Rules
+
+- Read-only: never push, open PRs, comment, or mutate GitHub or clusters.
+  `capture-live` is the only code path that runs `oc`, and only `oc get`.
+- Runtime dependencies are the standard library plus PyYAML. Adding one needs
+  an explicit decision.
+- Never accept a credential on the command line. Tokens come from
+  `GITHUB_TOKEN` or `gh auth token`.
+- Snapshots and real reports contain cluster identities; never commit them.
+  Fixtures and `docs/samples/` are synthetic only.
+- 4-space indentation, no tabs. Verify after writing files.
+
+## Layout
+
+- `src/moc_env/cli.py`, `cli_support.py`, `live_cli.py`: argument parsing and handlers.
+- `checks.py`, `cross_repo.py`, `phases.py`, `suggestions.py`, `check_descriptions.py`: the `status` check engine.
+- `observed.py`, `model.py`: repository observations and the check/report model.
+- `charts.py`, `feature_charts.py`, `chart_overrides.py`: `oac-apps` chart inventory.
+- `capture_live.py`, `verify_live.py`: live snapshot boundary and offline verification.
+- `github.py`, `github_tarball.py`, `github_cache.py`, `local_repository.py`: repository readers.
+- `report.py`, `report_fields.py`, `text_table.py`: text, JSON, and Markdown rendering.
+- `data/environments.yaml`: packaged environment registry.
+
+## Checks
+
+```sh
+make check        # ruff, mypy, tests with coverage, PII scan, build
+make test         # unit tests only
+make sample-reports   # regenerate docs/samples after renderer changes
+```
+
+Rendered-output tests compare against fixtures; regenerate them with
+`tools/generate_report_fixtures.py` only for intentional changes and review the
+diff.

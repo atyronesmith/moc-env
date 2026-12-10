@@ -9,10 +9,12 @@ mutate GitHub. Existing reporting commands never connect to a live cluster;
 the opt-in `capture-live` command uses an already logged-in `oc` session to
 collect a read-only snapshot for offline `verify-live` comparisons.
 
-Current capabilities include fleet and per-environment status, hub/workload
-desired-state export, validation and comparison, read-only change planning,
-chart inventory and chart-value reference generation, and a filterable Markdown
-reference for every deployed `oac-apps` chart.
+Current capabilities include fleet and per-environment status, environment
+comparison, chart inventory with per-cluster value overrides, and opt-in live
+snapshot capture and verification.
+
+The project is refocusing on day-2 operations; see the
+[ops refocus plan](docs/design/2026-12-10-ops-refocus-plan.md).
 
 ## Cluster terms
 
@@ -68,27 +70,10 @@ feature label, values files, and unmet required values:
 uv run moc-env charts --view cluster bu-ist-demo
 ```
 
-Generate the environment-independent chart reference, or limit its tables to
-selected charts:
+Print per-cluster value overrides, optionally limited to selected charts:
 
 ```sh
-uv run moc-env charts --view reference --output reports/chart-reference.md
-uv run moc-env charts --view reference \
-  --chart hcp-config --chart metallb \
-  --output reports/chart-reference-hcp-metallb.md
-```
-
-The reference lists hub and workload chart groups, optional features and their
-labels, then one values table per deployed chart. It explains `(section)` and
-`(commented out)` defaults, shows known conditional requirements, and warns on
-stderr about required keys that upstream `values.yaml` files leave undescribed.
-The filtered footer distinguishes omitted deployed charts from undeployed and
-library charts.
-
-Generate the broader, topic-first chart-values guide:
-
-```sh
-uv run moc-env document-values --output reports/chart-values.md
+uv run moc-env charts --view overrides --chart hcp-config bu-ist-demo
 ```
 
 ## Sample text report
@@ -154,7 +139,7 @@ capture command forms.
 
 - Public repositories can be read without a token, but GitHub allows only 60 unauthenticated REST requests per hour.
 - A token is optional for occasional use; recommended for frequent runs or on a shared network address (VPN, office NAT). Set a read-only `GITHUB_TOKEN` or log in with GitHub CLI.
-- Detailed Bitwarden Secrets Manager and macOS Keychain setup is in the [user guide](docs/user-guide.md#authentication).
+- The CLI uses `GITHUB_TOKEN` when set, then `gh auth token`, then unauthenticated access; `--no-auth` forces unauthenticated access.
 - A token needs only public-repository read access to contents, issues, pull requests, and metadata.
 - Never place a token in a command-line argument or commit it to the repository.
 
@@ -169,10 +154,9 @@ without one, set a token or retry later. Downloads are not automatically retried
 
 - [User guide](docs/user-guide.md) — setup, authentication, workflows, report interpretation, options, and troubleshooting.
 - [Command reference](docs/commands.md) — every CLI command, its scope, outputs, exit codes, and audit status.
-- [Chart inventory and reference](docs/user-guide.md#chart-inventory-and-reference) — summary, cluster, and per-chart reference views.
-- [Roadmap](docs/roadmap.md) — milestone history, current status, and planned work.
+- [Chart inventory](docs/user-guide.md#chart-inventory) — summary, cluster, and overrides views.
+- [Roadmap](docs/roadmap.md) — completed work, removed features, and next steps.
 - [Hub-cluster terminology](docs/hub-cluster-terminology.md) — hub, hosted, workload, and compatibility naming.
-- [Slack app setup](docs/slack-app-setup.md) — creating the bot app for status report publishing.
 - [Design notes](docs/design/README.md) — design rationale, verification records, and acceptance criteria.
 - [Contributing](CONTRIBUTING.md) — local checks, pull-request expectations, and commit conventions.
 - [Security policy](SECURITY.md) — private vulnerability reporting and credential-handling guidance.

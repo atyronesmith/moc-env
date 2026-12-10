@@ -1,6 +1,23 @@
 # Ops refocus: cut plan and preparation for day-2 features
 
-Status: Draft, proposed 2026-12-10.
+Status: Steps 0–5 done on branch `ops-refocus` (2026-12-10); steps 6–10 open.
+
+## Progress
+
+| Step | State | Notes |
+|---|---|---|
+| 0 Housekeeping | Done | `AGENTS.md` added; `update-samples`/`EXAMPLE_DIR` removed |
+| 1 Placeholders | Done | |
+| 2 Desired-state layer | Done | |
+| 3 Docs generators | Done | Kept `charts --view overrides` (useful for "what is customized on this cluster"); cut `reference` and `page` |
+| 4 Redaction/publishing | Done | Decision 1 taken as "cut" |
+| 5 CLI surface | Done | `status --hub` / `status --workload [NAME]`, no aliases; credentials are `GITHUB_TOKEN` then `gh` |
+| Dead code | Done | vulture pass over `charts.py`, `report.py`, `cli.py`, `registry.py` |
+| 6 Git-clone backend | Open | Schedule around PR #61 |
+| 7–10 Live layer prep | Open | |
+
+Result so far: 27k → 17.7k source lines, 25.7k → 18.9k test lines,
+22 → 7 commands, 1000 → 751 tests, all green.
 
 ## Goal
 

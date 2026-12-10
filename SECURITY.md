@@ -20,7 +20,7 @@ personal data in the report.
 It does not connect to live clusters or write repository changes. Relevant
 security concerns include:
 
-- handling of GitHub and Bitwarden credentials;
+- handling of GitHub credentials;
 - credential or token disclosure in reports, logs, cache, or generated files;
 - unsafe parsing of untrusted repository content;
 - dependency and build-supply-chain vulnerabilities.
@@ -29,10 +29,9 @@ security concerns include:
 
 - Use a read-only token with access only to the public repositories the tool
   needs.
-- Never commit `.env`, tokens, secret IDs, or generated reports containing
-  credentials.
-- Prefer environment variables or a secret manager over command-line
-  arguments, which can be visible to other local users.
+- Never commit tokens or generated reports containing credentials.
+- Supply tokens through `GITHUB_TOKEN` or `gh auth login`, never as
+  command-line arguments, which can be visible to other local users.
 - If you believe a token was exposed, revoke it first, then report the issue.
 
 ## What to expect
