@@ -1092,25 +1092,19 @@ make cli ARGS="check-workload desired-state/workload-clusters/oac-prod-workload0
 To skip pull-request discovery, include `--no-prs` in the CLI arguments, for
 example `make cli ARGS="status oac-prod --format markdown --no-prs"`.
 
-`make sample-reports` regenerates the offline `example-env` status, export,
-validation, comparison, plan, and chart-values samples under `docs/samples/`
+`make sample-reports` regenerates the offline `example-env` status samples
+under `docs/samples/`
 with synthetic fixtures and a fixed clock. It does not call GitHub.
 
 `make sample-live` instead reads real repository configuration and produces
-four files: `charts-summary.md`, `charts-page.md`, `status-oac-prod.md`, and
+four files: `charts-summary.md`, `charts-cluster.md`, `status-oac-prod.md`, and
 `status-compliant-dev.md`. `SAMPLE_DIR` defaults to `reports/samples`, which
 is ignored by Git. Real output is refreshed by hand and is not kept current.
 It must never replace the fixture samples under `docs/samples/`.
-
-`make update-samples` copies all four generated files into `EXAMPLE_DIR`
-(default `docs/examples`); it fails if any input is missing. Review the diff
-and record the named `oac-apps` source commit before publishing a refresh.
-See [the live examples README](examples/README.md). Override directories on
-both commands when needed:
+Override the directory when needed:
 
 ```sh
 make sample-live SAMPLE_DIR=reports/review-samples
-make update-samples SAMPLE_DIR=reports/review-samples EXAMPLE_DIR=docs/examples
 ```
 
 ## Output and exit codes

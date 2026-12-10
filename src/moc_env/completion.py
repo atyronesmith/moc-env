@@ -14,11 +14,8 @@ COMMANDS = (
     "verify-live",
     "charts",
     "completion",
-    "discover-values",
-    "document-values",
     "diff",
     "list",
-    "refresh-doc-catalog",
     "status",
     "status-hub",
     "status-workload",
@@ -33,9 +30,6 @@ COMMAND_DESCRIPTIONS = {
     "diff": "compare repository status for two environments",
     "status-hub": "report hub-cluster repository status",
     "status-workload": "report workload-cluster repository status",
-    "document-values": "generate the chart-values reference",
-    "refresh-doc-catalog": "refresh local documentation-source cache",
-    "discover-values": "reconcile local values with manual documentation",
     "completion": "print a Bash or Zsh completion script",
 }
 

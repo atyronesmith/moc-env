@@ -7,7 +7,6 @@ import unittest
 
 import yaml
 
-from moc_env import chart_reference
 from moc_env.charts import summary_tables, collect_chart_inventory, render_chart_inventory
 from moc_env.github import GitHubClient
 
@@ -132,15 +131,3 @@ class ChartInfrastructureClustersTest(unittest.TestCase):
                 self.client.files[GUEST_PATH] = yaml.safe_dump(values)
                 self.assertEqual(self.inventory().infrastructure_clusters, ())
 
-    def test_reference_explains_infrastructure_as_a_workload_role_once(self):
-        reference = chart_reference.ChartReference(
-            ref="main", sha="a" * 40, footer="Aurora source.", hub_always=(), hub_gated=(),
-            hub_drop_ins=(), workload_creators=(), workload_baseline=(), workload_features=(),
-            charts=(), undeployed_count=0, library_count=0,
-        )
-        sentence = (
-            "An infrastructure cluster is a workload cluster that also runs the worker "
-            "VMs of KubeVirt hosted clusters; it is a role, not a third kind of cluster."
-        )
-        for render in (chart_reference.render_text, chart_reference.render_markdown):
-            self.assertEqual(render(reference).count(sentence), 1)

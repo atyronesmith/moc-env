@@ -227,14 +227,11 @@ class ChartsSummaryTest(unittest.TestCase):
 
     def test_existing_summary_fixtures_have_exact_per_cluster_attribution(self) -> None:
         from test_chart_overrides import OverridesFakeGitHubClient
-        from test_chart_page import ChartPageFakeGitHubClient, ReaderPageFakeGitHubClient
-        from test_chart_reference import ChartReferenceCommandFake
         from test_chart_scope import ScopeFakeGitHubClient, TestOnlyScopeFakeGitHubClient
         from test_charts import ChartsFakeGitHubClient, UnreadableApplicationSetsClient
 
         for client_type in (
-            OverridesFakeGitHubClient, ChartPageFakeGitHubClient, ReaderPageFakeGitHubClient,
-            ChartReferenceCommandFake, ScopeFakeGitHubClient, TestOnlyScopeFakeGitHubClient,
+            OverridesFakeGitHubClient, ScopeFakeGitHubClient, TestOnlyScopeFakeGitHubClient,
             ChartsFakeGitHubClient, UnreadableApplicationSetsClient,
         ):
             for all_clusters in (False, True):

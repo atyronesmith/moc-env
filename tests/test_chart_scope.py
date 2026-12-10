@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import io
-import json
 import unittest
 from unittest.mock import patch
 
@@ -196,24 +195,6 @@ class ChartScopeTest(unittest.TestCase):
         )
         self.assertNotIn("Workload clusters", stdout)
         self.assertNotIn("|", stdout)
-
-    def test_reference_view_omits_test_hub_drop_ins_by_default(self) -> None:
-        exit_code, stdout, _ = self.run_cli(
-            ScopeFakeGitHubClient(), ["charts", "--view", "reference", "--format", "json"]
-        )
-
-        self.assertEqual(exit_code, 0)
-        document = json.loads(stdout)
-        self.assertEqual(document["hub"]["drop_ins"], [])
-
-        exit_code, stdout, _ = self.run_cli(
-            ScopeFakeGitHubClient(),
-            ["charts", "--view", "reference", "--format", "json", "--all-clusters"],
-        )
-
-        self.assertEqual(exit_code, 0)
-        document = json.loads(stdout)
-        self.assertEqual(document["hub"]["drop_ins"], ["test-only"])
 
     def test_malformed_cluster_scope_raises_registry_error(self) -> None:
         base = {

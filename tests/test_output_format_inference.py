@@ -173,35 +173,5 @@ class OutputFormatInferenceTest(unittest.TestCase):
             "--format markdown requires an environment name", stderr
         )
 
-    def test_unsupported_inferred_format_warns_and_uses_default(self) -> None:
-        output = self.root / "catalog.md"
-
-        with patch.object(cli, "load_catalog_sources", return_value={}):
-            exit_code, stdout, stderr = self.run_cli(
-                [
-                    "refresh-doc-catalog",
-                    "--repository-root",
-                    str(self.root / "MOC"),
-                    "--cache-root",
-                    str(self.root / "cache"),
-                    "--output",
-                    str(output),
-                ]
-            )
-
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(stdout, "")
-        rendered = output.read_text(encoding="utf-8")
-        self.assertIn("Documentation catalog refresh", rendered)
-        self.assertFalse(rendered.startswith("# "))
-        warnings = [
-            line for line in stderr.splitlines() if "warning:" in line
-        ]
-        self.assertEqual(len(warnings), 1, stderr)
-        self.assertIn(str(output), warnings[0])
-        self.assertIn("markdown", warnings[0])
-        self.assertIn("text", warnings[0])
-
-
 if __name__ == "__main__":
     unittest.main()

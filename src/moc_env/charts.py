@@ -10,7 +10,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 import yaml
 
-from . import chart_overrides, chart_reference, feature_charts
+from . import chart_overrides, feature_charts
 from .github import GitHubClient, GitHubError
 from .registry import RegistryError
 from .repositories import OAC_APPS_REPOSITORY
@@ -90,7 +90,6 @@ class ChartInventory:
     unrecognized: tuple[str, ...] = ()
     undeployed_charts: tuple[dict[str, Any], ...] = ()
     library_charts: tuple[str, ...] = ()
-    reference: chart_reference.ChartReference | None = None
     scope: str = "environment"
     hidden_clusters: tuple[str, ...] = ()
     test_clusters: tuple[str, ...] = ()
@@ -464,290 +463,6 @@ def _application_set_charts(
     if application_set.literal_chart:
         charts.append(application_set.literal_chart)
     return tuple(dict.fromkeys(charts))
-
-
-def _chart_entry(
-    tree: dict[str, Any],
-    read: feature_charts.TextReader,
-    chart: str,
-    used_by: tuple[str, ...],
-) -> chart_reference.ChartEntry:
-    chart_text, _error = read(f"charts/{chart}/Chart.yaml")
-    description = ""
-    if chart_text is not None:
-        try:
-            metadata = yaml.safe_load(chart_text)
-        except yaml.YAMLError:
-            metadata = None
-        if isinstance(metadata, dict):
-            description = str(metadata.get("description") or "")
-    unconditional: set[str] = set()
-    conditional: set[str] = set()
-    conditions: dict[str, str] = {}
-    for template_path in sorted(
-        path
-        for path in tree
-        if path.startswith(f"charts/{chart}/templates/")
-    ):
-        template_text, _error = read(template_path)
-        if template_text is None:
-            continue
-        (
-            template_unconditional,
-            template_conditional,
-            template_conditions,
-        ) = chart_reference.required_value_details(template_text)
-        for path, condition in template_conditions.items():
-            conditions.setdefault(path, condition)
-        unconditional.update(template_unconditional)
-        conditional.update(template_conditional)
-
-    values_path = f"charts/{chart}/values.yaml"
-    if values_path not in tree:
-        values = chart_reference.ValuesReference(present=False)
-    else:
-        values_text, _error = read(values_path)
-        values = (
-            chart_reference.ValuesReference(present=False)
-            if values_text is None
-            else chart_reference.read_values(
-                values_text,
-                unconditional_required=unconditional,
-                conditional_required=conditional,
-                conditions=conditions,
-            )
-        )
-    return chart_reference.ChartEntry(
-        name=chart,
-        description=description,
-        used_by=used_by,
-        values=values,
-    )
-
-
-def _collect_chart_reference(
-    tree: dict[str, Any],
-    read: feature_charts.TextReader,
-    undeployed_charts: tuple[dict[str, Any], ...],
-    library_charts: tuple[str, ...],
-    ref: str,
-    sha: str,
-    hubs: Sequence[str],
-    *,
-    commit_unknown: bool = False,
-    dirty: bool = False,
-    source_label: str | None = None,
-) -> chart_reference.ChartReference:
-    """Read every deployed chart's values and build the reference sections."""
-
-    hub_chart_lists, _hub_errors = _hub_chart_lists(tree, read)
-    literal_lists = _hub_literal_lists(tree, read)
-    application_sets, _application_set_errors = (
-        feature_charts.load_application_sets(tree, read)
-    )
-    placement_paths = feature_charts.placement_file_paths(tree)
-
-    placements_by_name: dict[str, feature_charts.Placement] = {}
-    for hub in hubs:
-        placements, _error = feature_charts.load_placements(
-            placement_paths.get(hub, {}), read
-        )
-        for placement in placements or ():
-            placements_by_name.setdefault(placement.name, placement)
-
-    hub_always = tuple(
-        sorted(
-            {
-                chart
-                for entry in hub_chart_lists
-                if entry.gate_path is None
-                for chart in entry.components
-            }
-        )
-    )
-    hub_gated = tuple(
-        chart_reference.ChartList(
-            name=entry.name,
-            charts=tuple(sorted(set(entry.components))),
-            detail=feature_charts.gated_path_for_hub(entry.gate_path, "<hub>"),
-        )
-        for entry in hub_chart_lists
-        if entry.gate_path is not None
-    )
-    drop_ins = _drop_in_names(tree, hubs)
-
-    workload_creators: list[chart_reference.ChartList] = []
-    for literal in sorted(literal_lists, key=lambda value: value["chart"]):
-        detail = f"ApplicationSet {literal['application_set']}"
-        if literal["gate_path"]:
-            marker = feature_charts.gated_path_for_hub(
-                literal["gate_path"], "<hub>"
-            )
-            detail += (
-                "; applies on compliant hubs (marker "
-                f"{marker})"
-            )
-        workload_creators.append(
-            chart_reference.ChartList(
-                name=literal["chart"],
-                charts=(literal["chart"],),
-                detail=detail,
-            )
-        )
-
-    baseline_charts = tuple(
-        sorted(
-            {
-                chart
-                for application_set in application_sets
-                for generator in application_set.generator_entries
-                if generator.placement
-                == feature_charts.ALL_MANAGED_PLACEMENT
-                and generator.gate_path is None
-                and generator.cluster_gate_path is None
-                for chart in _application_set_charts(application_set, generator)
-            }
-        )
-    )
-
-    features: list[chart_reference.ChartList] = []
-    for placement_name, placement in placements_by_name.items():
-        label_keys = sorted(
-            key
-            for key in placement.match_labels
-            if "/feature-" in key
-        )
-        if not label_keys:
-            continue
-        feature_name = label_keys[0].split("/feature-", 1)[1]
-        label = ", ".join(
-            f'{key}: "{placement.match_labels[key]}"'
-            for key in label_keys
-        )
-        charts = tuple(
-            sorted(
-                {
-                    chart
-                    for application_set in application_sets
-                    for generator in application_set.generator_entries
-                    if generator.placement == placement_name
-                    and generator.gate_path is None
-                    and generator.cluster_gate_path is None
-                    for chart in _application_set_charts(application_set, generator)
-                }
-            )
-        )
-        features.append(
-            chart_reference.ChartList(
-                name=feature_name, charts=charts, detail=label
-            )
-        )
-    features.sort(key=lambda item: item.name)
-
-    workload_gated: list[chart_reference.ChartList] = []
-    for application_set in application_sets:
-        for generator in application_set.generator_entries:
-            # Cluster-creation sources are documented separately above; only
-            # placement-selected charts are installed on workload clusters.
-            if generator.placement is None or (
-                generator.gate_path is None and generator.cluster_gate_path is None
-            ):
-                continue
-            conditions: list[str] = []
-            if generator.gate_path is not None:
-                marker = feature_charts.gated_path_for_hub(generator.gate_path, "<hub>")
-                conditions.append(f"marker {marker}")
-            if generator.placement != feature_charts.ALL_MANAGED_PLACEMENT:
-                required_placement = placements_by_name.get(generator.placement)
-                feature_names = [
-                    key.split("/feature-", 1)[1]
-                    for key in sorted(required_placement.match_labels if required_placement else ())
-                    if "/feature-" in key
-                ]
-                required_feature = ", ".join(feature_names) or generator.placement.removesuffix("-clusters")
-                conditions.append(f"requires feature {required_feature}")
-            if generator.cluster_gate_path is not None:
-                path = feature_charts.resolve_value_file(
-                    generator.cluster_gate_path, "<hub>", "<cluster>", "<chart>"
-                )
-                conditions.append(f"requires {path or generator.cluster_gate_path}")
-            workload_gated.append(chart_reference.ChartList(
-                name=application_set.name,
-                charts=tuple(sorted(_application_set_charts(application_set, generator))),
-                detail="; ".join(conditions),
-            ))
-
-    used_by: dict[str, list[str]] = {}
-
-    def add_usage(charts: Any, label: str) -> None:
-        for chart in charts:
-            labels = used_by.setdefault(chart, [])
-            if label not in labels:
-                labels.append(label)
-
-    add_usage(hub_always, "Hub cluster: Charts every hub receives")
-    for gated in hub_gated:
-        add_usage(
-            gated.charts,
-            "Hub cluster: Charts compliant hubs also receive"
-            f" ({gated.name})",
-        )
-    add_usage(drop_ins, "Hub cluster: Per-hub drop-ins")
-    add_usage(
-        (creator.name for creator in workload_creators),
-        "Workload cluster: Charts that create the cluster",
-    )
-    add_usage(baseline_charts, "Workload cluster: Baseline")
-    for gated in workload_gated:
-        add_usage(
-            gated.charts,
-            f"Workload cluster: {chart_reference.WORKLOAD_GATED_HEADING} ({gated.name})",
-        )
-    for feature in features:
-        add_usage(
-            feature.charts, f"Workload cluster: Feature: {feature.name}"
-        )
-
-    all_charts = sorted(
-        {
-            parts[-2]
-            for path in tree
-            if (parts := path.split("/"))
-            and len(parts) >= 3
-            and parts[0] == "charts"
-            and parts[-1] == "Chart.yaml"
-        }
-    )
-    excluded = {row["chart"] for row in undeployed_charts}
-    excluded.update(library_charts)
-    chart_entries = tuple(
-        _chart_entry(
-            tree, read, chart, tuple(used_by.get(chart, ()))
-        )
-        for chart in all_charts
-        if chart not in excluded
-    )
-    return chart_reference.ChartReference(
-        ref=ref,
-        sha=sha,
-        footer=source_line(
-            ref,
-            sha,
-            commit_unknown=commit_unknown,
-            dirty=dirty,
-            source_label=source_label,
-        ),
-        hub_always=hub_always,
-        hub_gated=hub_gated,
-        hub_drop_ins=drop_ins,
-        workload_creators=tuple(workload_creators),
-        workload_baseline=baseline_charts,
-        workload_features=tuple(features),
-        workload_gated=tuple(workload_gated),
-        charts=chart_entries,
-        undeployed_count=len(undeployed_charts),
-        library_count=len(library_charts),
-    )
 
 
 def source_line(
@@ -1147,7 +862,6 @@ def collect_chart_inventory(
     environment: str | None = None,
     workload: str | None = None,
     progress: Any = None,
-    include_reference: bool = False,
     include_overrides: bool = False,
     charts: Sequence[str] = (),
     deployment_patterns: Sequence[str] = (),
@@ -1292,20 +1006,6 @@ def collect_chart_inventory(
         if callable(source_label_for)
         else None
     )
-    reference = None
-    if include_reference:
-        reference = _collect_chart_reference(
-            tree,
-            read,
-            undeployed_charts,
-            library_charts,
-            client.ref_for(OAC_APPS_REPOSITORY),
-            sha,
-            hubs,
-            commit_unknown=commit_unknown,
-            dirty=dirty,
-            source_label=source_label,
-        )
     return ChartInventory(
         ref=client.ref_for(OAC_APPS_REPOSITORY),
         sha=sha,
@@ -1321,7 +1021,6 @@ def collect_chart_inventory(
         unrecognized=unrecognized,
         undeployed_charts=undeployed_charts,
         library_charts=library_charts,
-        reference=reference,
         scope=scope,
         hidden_clusters=hidden_clusters,
         test_clusters=test_clusters,
@@ -1445,8 +1144,8 @@ def _override_values(row: dict[str, Any]) -> list[str]:
     return [
         str(row["key"]),
         str(row["status"]),
-        "-" if "default" not in row else chart_reference.truncated_default(default),
-        chart_reference.truncated_default(row["value"]),
+        "-" if "default" not in row else _truncated_default(default),
+        _truncated_default(row["value"]),
         str(row.get("source") or "-"),
     ]
 
@@ -1459,24 +1158,24 @@ def _override_markdown_values(
     default = (
         "-"
         if "default" not in row
-        else chart_reference.truncated_default(row["default"])
+        else _truncated_default(row["default"])
     )
     key, value, source = (
         str(row["key"]),
-        chart_reference.truncated_default(row["value"]),
+        _truncated_default(row["value"]),
         str(row.get("source") or "-"),
     )
-    status = chart_reference._markdown_cell(str(row["status"]))
-    source_cell = chart_reference._markdown_cell(
-        chart_reference._code_span(source)
+    status = _override_cell(str(row["status"]))
+    source_cell = _override_cell(
+        _code_span(source)
         if not sha or source == "-"
-        else f"[{chart_reference._code_span(source)}]({_github_path_url(source, sha)})"
+        else f"[{_code_span(source)}]({_github_path_url(source, sha)})"
     )
     return [
-        chart_reference._markdown_cell(chart_reference._code_span(key)),
+        _override_cell(_code_span(key)),
         status,
-        chart_reference._markdown_cell(chart_reference._code_span(default)),
-        chart_reference._markdown_cell(chart_reference._code_span(value)),
+        _override_cell(_code_span(default)),
+        _override_cell(_code_span(value)),
         source_cell,
     ]
 
@@ -1507,6 +1206,31 @@ def _cluster_override_summary(cluster: ChartCluster) -> list[str]:
             or "(none)"
         ),
     ]
+
+
+_DEFAULT_WIDTH = 60
+
+
+def _truncated_default(value: Any) -> str:
+    """Render a value as compact JSON shortened to 60 characters."""
+
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return text if len(text) <= _DEFAULT_WIDTH else text[: _DEFAULT_WIDTH - 1] + "…"
+
+
+def _override_cell(value: str) -> str:
+    return value.replace("|", "\\|").replace("\n", " ")
+
+
+def _code_span(value: str) -> str:
+    """Wrap a value in a markdown code span, widening it for backticks."""
+
+    if "`" not in value:
+        return f"`{value}`"
+    fence = "``"
+    while fence in value:
+        fence += "`"
+    return f"{fence} {value} {fence}"
 
 
 def _render_overrides_text(inventory: ChartInventory) -> str:
@@ -2145,29 +1869,12 @@ def render_chart_inventory(
 ) -> str:
     """Render a chart inventory in the requested view and format."""
 
-    if view == "page":
-        # Rendered by chart_page.render_chart_page; importing it here would
-        # make charts and chart_page import each other.
-        raise ChartInventoryError(
-            "the page view is rendered by chart_page.render_chart_page"
-        )
     if view == "summary":
         if format == "json":
             return _render_summary_json(inventory)
         if format == "markdown":
             return _render_summary_markdown(inventory)
         return _render_summary_text(inventory)
-    if view == "reference":
-        if inventory.reference is None:
-            raise ChartInventoryError(
-                "the chart reference was not collected for this inventory"
-            )
-        return chart_reference.render_chart_reference(
-            inventory.reference,
-            format=format,
-            selected=charts,
-            command=command,
-        )
     if view == "overrides":
         if format == "json":
             return _render_overrides_json(inventory)

@@ -6,7 +6,6 @@ import os
 import re
 import shlex
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,10 +14,10 @@ ROOT = Path(__file__).resolve().parent.parent
 TARGETS = {
     "help", "setup", "completion-init", "test", "lint", "typecheck", "coverage",
     "check", "build", "lock", "clean", "clean-all", "sample-reports", "cli",
-    "sample-live", "update-samples",
+    "sample-live",
 }
 SAMPLES = (
-    "charts-summary.md", "charts-page.md", "status-oac-prod.md", "status-compliant-dev.md",
+    "charts-summary.md", "charts-cluster.md", "status-oac-prod.md", "status-compliant-dev.md",
 )
 OFFLINE_UV = "synthetic-uv-must-not-execute"
 
@@ -77,10 +76,10 @@ class MakefileTest(unittest.TestCase):
         listed = set(re.findall(r"^  ([A-Za-z0-9_-]+)\s", target_section, re.MULTILINE))
         self.assertEqual(listed, TARGETS)
 
-    def test_only_six_configurable_variables_and_help_is_the_default(self):
+    def test_only_five_configurable_variables_and_help_is_the_default(self):
         variables = set(re.findall(r"^([A-Z_]+)\s*\?=", self.makefile, re.MULTILINE))
         self.assertEqual(variables, {
-            "UV", "COMPLETION_SHELL", "COMPLETION_RC", "ARGS", "SAMPLE_DIR", "EXAMPLE_DIR",
+            "UV", "COMPLETION_SHELL", "COMPLETION_RC", "ARGS", "SAMPLE_DIR",
         })
         assignments = set(re.findall(r"^([A-Z_]+)\s*[:?+]?=", self.makefile, re.MULTILINE))
         self.assertEqual(assignments, variables | {"SHELL"})
@@ -120,7 +119,7 @@ class MakefileTest(unittest.TestCase):
                 commands = [shlex.split(line) for line in result.stdout.splitlines()]
                 invocations = [command for command in commands if "moc-env" in command]
                 expected_arguments = [
-                    ["charts"], ["charts", "--view", "page"],
+                    ["charts"], ["charts", "--view", "cluster"],
                     ["status", "oac-prod"], ["status", "compliant-dev"],
                 ]
                 self.assertEqual(invocations, [
@@ -129,38 +128,6 @@ class MakefileTest(unittest.TestCase):
                     for arguments, name in zip(expected_arguments, SAMPLES)
                 ])
                 self.assertEqual(commands[0], ["mkdir", "-p", directory])
-
-    def test_update_samples_rejects_missing_empty_or_incomplete_source(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            for state in ("missing", "empty", "incomplete"):
-                with self.subTest(state=state):
-                    source = root / state
-                    destination = root / f"{state}-examples"
-                    if state != "missing":
-                        source.mkdir()
-                    if state == "incomplete":
-                        (source / SAMPLES[0]).write_text("synthetic output\n")
-                    result = self.make("update-samples", f"SAMPLE_DIR={source}", f"EXAMPLE_DIR={destination}")
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("SAMPLE_DIR", result.stderr)
-                    self.assertIn(str(source), result.stderr)
-                    self.assertFalse(destination.exists())
-
-    def test_update_samples_copies_only_four_files_and_requests_review(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            source, destination = root / "synthetic samples", root / "synthetic examples"
-            source.mkdir()
-            for name in (*SAMPLES, "unrelated.txt"):
-                (source / name).write_text(f"synthetic output: {name}\n")
-            result = self.make("update-samples", f"SAMPLE_DIR={source}", f"EXAMPLE_DIR={destination}")
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual({path.name for path in destination.iterdir()}, set(SAMPLES))
-            for name in SAMPLES:
-                self.assertEqual((destination / name).read_bytes(), (source / name).read_bytes())
-            self.assertIn(str(destination), result.stdout)
-            self.assertIn("Review the diff", result.stdout)
 
     def test_check_dry_run_preserves_every_ci_step_in_order(self):
         result = self.make("-n", "check")
@@ -177,9 +144,9 @@ class MakefileTest(unittest.TestCase):
         ])
 
     def test_cli_dry_run_forwards_arguments_without_environment_defaults(self):
-        result = self.make("-n", "cli", "ARGS=charts --view page")
+        result = self.make("-n", "cli", "ARGS=charts --view cluster")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), f"{OFFLINE_UV} run --locked moc-env charts --view page")
+        self.assertEqual(result.stdout.strip(), f"{OFFLINE_UV} run --locked moc-env charts --view cluster")
 
 
 if __name__ == "__main__":

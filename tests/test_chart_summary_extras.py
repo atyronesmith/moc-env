@@ -5,9 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from moc_env.chart_page import render_chart_page
-from moc_env.chart_reference import ChartEntry, ChartReference, ValuesReference
-from moc_env.charts import ChartCluster, ChartInventory, summary_tables, render_chart_inventory
+from moc_env.charts import ChartCluster, ChartInventory, render_chart_inventory
 
 
 def differing_inventory(*, disjoint: bool = False) -> ChartInventory:
@@ -22,34 +20,13 @@ def differing_inventory(*, disjoint: bool = False) -> ChartInventory:
                 "placement": "all-managed-clusters",
             } for chart in charts),
         ))
-    reference = ChartReference(
-        ref="main", sha="abcdef0", footer="Example source.", hub_always=(), hub_gated=(),
-        hub_drop_ins=(), workload_creators=(), workload_baseline=(), workload_features=(),
-        charts=tuple(ChartEntry(name, "", (), ValuesReference(present=False)) for name in names),
-        undeployed_count=0, library_count=0,
-    )
     return ChartInventory(
-        "main", "abcdef0", tuple(clusters), reference=reference,
+        "main", "abcdef0", tuple(clusters),
         gated_application_sets=("extra-set",),
     )
 
 
 class SummaryExtrasTest(unittest.TestCase):
-    def test_page_links_common_and_extra_charts_as_whole_names(self) -> None:
-        inventory = differing_inventory()
-        table = summary_tables(inventory)[1]
-        self.assertEqual(table.rows[-1], ("extra-set", ("common-chart",)))
-        self.assertEqual(table.extras, {"extra-set": {
-            "alpha-worker": ("alpha-chart",), "beta-worker": ("beta-chart",),
-        }})
-        page = render_chart_page(inventory)
-        self.assertIn(
-            "| extra-set | [common-chart](#common-chart); also on alpha-worker: "
-            "[alpha-chart](#alpha-chart); also on beta-worker: [beta-chart](#beta-chart) |",
-            page,
-        )
-        self.assertNotIn("[c](#c)", page)
-
     def test_json_keeps_chart_lists_and_optional_structured_extras(self) -> None:
         document = json.loads(render_chart_inventory(differing_inventory(), format="json"))
         rows = document["tables"]["workload_features"]["rows"]

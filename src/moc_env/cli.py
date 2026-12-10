@@ -10,15 +10,11 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .checks import Clock, StatusChecker, list_environments, with_estimated_access
-from .chart_reference import missing_description_warnings
-from .chart_page import render_chart_page
 from .charts import (
     ChartInventoryError,
     collect_chart_inventory,
     render_chart_inventory,
 )
-from .chart_values import documentation_directory, load_chart_values_manual, render_chart_values_markdown
-from .chart_value_discovery import build_discovery_report, render_discovery_json, render_discovery_markdown, render_discovery_text
 from .credentials import CredentialError, CredentialResolver  # noqa: F401
 from .completion import (
     COMMANDS,
@@ -31,21 +27,19 @@ from .completion import (
     command_option_strings,
     command_parser,
     mark_environment_argument,
-    mark_file_argument,
     mark_workload_argument,
     option_action,
     positional_actions,
     positional_index,
     zsh_completion_script,
 )
-from .doc_catalog import DocumentCatalogError, load_catalog_sources, refresh_document_catalog, render_catalog_refresh_json, render_catalog_refresh_text
 from .environment_cache import read_environment_cache, write_environment_cache
 from .github import GitHubClient as ApiGitHubClient, GitHubError, RateLimitError
 from .github_tarball import DownloadError, new_github_client as GitHubClient, selected_backend
 from .local_repository import LocalGitHubClient
 from .model import Environment
 from .live_cli import configure_capture, configure_verify, capture_handler, verify_handler
-from .observed import discover_workload_clusters, read_chart_values_reference_observation
+from .observed import discover_workload_clusters
 from .registry import DEFAULT_REGISTRY_PATH, EnvironmentRegistry, RegistryError
 from .repositories import status_request_urls
 from .report import (
@@ -109,27 +103,6 @@ def _configure_completion(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("shell", choices=("bash", "zsh"), help="Shell for which to print a completion script")
 
 
-def _configure_document_values(parser: argparse.ArgumentParser) -> None:
-    _add_output(parser, "Write the Markdown guide to this file instead of stdout")
-    _add_credential_arguments(parser)
-
-
-def _configure_refresh_doc_catalog(parser: argparse.ArgumentParser) -> None:
-    mark_file_argument(parser.add_argument("--repository-root", default="../MOC", help="Directory containing local MOC repository clones (default: ../MOC)"))
-    mark_file_argument(parser.add_argument("--cache-root", default=".cache/doc-catalog", help="Local documentation cache directory (default: .cache/doc-catalog)"))
-    _add_report_arguments(parser, formats=("text", "json"), output_help="Write the refresh report to this file instead of stdout")
-
-
-def _configure_discover_values(parser: argparse.ArgumentParser) -> None:
-    mark_file_argument(parser.add_argument("--repository-root", default="../MOC", help="Directory containing local MOC repository clones (default: ../MOC)"))
-    mark_file_argument(parser.add_argument("--cache-root", default=".cache/doc-catalog", help="Local documentation cache directory (default: .cache/doc-catalog)"))
-    _add_report_arguments(
-        parser,
-        formats=("markdown", "text", "json"),
-        output_help="Write the discovery report to this file instead of stdout",
-    )
-
-
 def _configure_charts(parser: argparse.ArgumentParser) -> None:
     mark_environment_argument(
         parser.add_argument(
@@ -151,16 +124,16 @@ def _configure_charts(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--view",
-        choices=("summary", "cluster", "reference", "overrides", "page"),
+        choices=("summary", "cluster", "overrides"),
         default="summary",
-        help="Feature summary tables, one section per cluster, the chart reference, per-cluster value overrides, or one Markdown page combining all three (default: summary)",
+        help="Feature summary tables, one section per cluster, or per-cluster value overrides (default: summary)",
     )
     parser.add_argument(
         "--chart",
         action="append",
         default=[],
         metavar="NAME",
-        help="Limit the reference and overrides views to the named chart; repeatable",
+        help="Limit the overrides view to the named chart; repeatable",
     )
     add_format_argument(parser, ("text", "markdown", "json"))
     parser.add_argument(
@@ -204,9 +177,6 @@ def _build_parser() -> argparse.ArgumentParser:
         "charts": ("Print which charts each hub and workload cluster receives from oac-apps", _configure_charts, _charts_handler),
         "list": ("List environment names that can be passed to moc-env", _configure_list, _list_handler),
         "completion": ("Print a bash or zsh completion script", _configure_completion, _completion_handler),
-        "document-values": ("Generate an environment-independent Markdown guide to hub and workload chart values", _configure_document_values, _document_values_handler),
-        "refresh-doc-catalog": ("Refresh the local documentation catalog from local Git clones", _configure_refresh_doc_catalog, _refresh_doc_catalog_handler),
-        "discover-values": ("Compare local oac-apps chart values with manual documentation", _configure_discover_values, _discover_values_handler),
     }
     for name, (description, configure, handler) in commands.items():
         command_parser = subparsers.add_parser(name, description=description, help=description)
@@ -284,57 +254,6 @@ def _list_handler(args: argparse.Namespace, **_context: Any) -> int:
     return write_output(args, rendered, f"{args.format} environment list", source=environments)
 
 
-def _refresh_doc_catalog_handler(args: argparse.Namespace, **_context: Any) -> int:
-    args.format = resolve_output_format(
-        args, default="text", supported=("text", "json")
-    )
-    try:
-        report = refresh_document_catalog(
-            load_catalog_sources(documentation_directory() / "sources.yaml"),
-            Path(args.repository_root),
-            Path(args.cache_root),
-        )
-    except DocumentCatalogError as exc:
-        print(f"moc-env: {exc}", file=sys.stderr)
-        return 2
-    rendered = render_catalog_refresh_json(report) if args.format == "json" else render_catalog_refresh_text(report)
-    return write_output(args, rendered, f"{args.format} catalog refresh report")
-
-
-def _discover_values_handler(args: argparse.Namespace, **_context: Any) -> int:
-    args.format = resolve_output_format(
-        args, default="markdown", supported=("text", "json", "markdown")
-    )
-    try:
-        report = build_discovery_report(
-            load_chart_values_manual(),
-            Path(args.repository_root) / "oac-apps",
-            Path(args.cache_root),
-        )
-    except (OSError, ValueError) as exc:
-        print(f"moc-env: {exc}", file=sys.stderr)
-        return 2
-    if args.format == "json":
-        rendered = render_discovery_json(report)
-    elif args.format == "text":
-        rendered = render_discovery_text(report)
-    else:
-        rendered = render_discovery_markdown(report)
-    return write_output(args, rendered, f"{args.format} discovery report")
-
-
-def _document_values_handler(args: argparse.Namespace, **_context: Any) -> int:
-    client = _new_github_client(args, _resolve_github_token(args))
-    try:
-        observation = read_chart_values_reference_observation(client, progress=ProgressReporter())
-        rendered = render_chart_values_markdown(observation)
-    except (GitHubError, RateLimitError) as exc:
-        ProgressReporter.clear_all()
-        print(f"moc-env: {exc}", file=sys.stderr)
-        return 2
-    return write_output(args, rendered, "chart-values reference")
-
-
 def _charts_handler(
     args: argparse.Namespace,
     registry: EnvironmentRegistry,
@@ -342,34 +261,11 @@ def _charts_handler(
     arguments: list[str] | None = None,
     **_context: Any,
 ) -> int:
-    default_format = (
-        "markdown" if args.view in {"reference", "page"} else "text"
-    )
     args.format = resolve_output_format(
         args,
-        default=default_format,
+        default="text",
         supported=("text", "json", "markdown"),
     )
-    if args.view == "page":
-        if args.chart:
-            print(
-                "moc-env: --chart cannot be used with --view page",
-                file=sys.stderr,
-            )
-            return 2
-        if args.workload:
-            print(
-                "moc-env: --workload cannot be used with --view page",
-                file=sys.stderr,
-            )
-            return 2
-        if args.format != "markdown":
-            print(
-                "moc-env: --view page only supports Markdown output; use "
-                "--format markdown or omit --format",
-                file=sys.stderr,
-            )
-            return 2
     repository_refs: dict[str, str] = {}
     for repository_ref in args.ref:
         repository, separator, ref = repository_ref.partition("=")
@@ -418,8 +314,7 @@ def _charts_handler(
             environment=args.environment,
             workload=args.workload,
             progress=ProgressReporter(),
-            include_reference=args.view in {"reference", "page"},
-            include_overrides=args.view in {"overrides", "page"},
+            include_overrides=args.view == "overrides",
             charts=args.chart,
             deployment_patterns=registry.deployment_hub_patterns,
             all_clusters=args.all_clusters,
@@ -433,27 +328,18 @@ def _charts_handler(
         ProgressReporter.clear_all()
         print(f"moc-env: {exc}", file=sys.stderr)
         return 2
-    rendered = (
-        render_chart_page(inventory)
-        if args.view == "page"
-        else render_chart_inventory(
-            inventory,
-            view=args.view,
-            format=output_format,
-            charts=args.chart,
-            command=arguments or (),
-        )
+    rendered = render_chart_inventory(
+        inventory,
+        view=args.view,
+        format=output_format,
+        charts=args.chart,
+        command=arguments or (),
     )
     exit_code = write_output(
         args, rendered, f"{output_format} chart inventory"
     )
     if exit_code:
         return exit_code
-    if args.view == "reference" and inventory.reference is not None:
-        for line in missing_description_warnings(
-            inventory.reference, args.chart
-        ):
-            print(line, file=sys.stderr)
     return 1 if inventory.has_errors or inventory.unrecognized else 0
 
 

@@ -127,9 +127,6 @@ def main() -> None:
             "--output", str(samples / "example-env-fully-configured.md"),
         ], client_class=SyntheticFullyConfiguredClient)
 
-        run([
-            "document-values", "--output", str(samples / "chart-values.md"),
-        ], client_class=SyntheticFullyConfiguredClient)
 
     for path in samples.iterdir():
         if path.is_file():

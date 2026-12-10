@@ -14,7 +14,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from moc_env import cli
-from moc_env.chart_page import render_chart_page
 from moc_env.charts import collect_chart_inventory, render_chart_inventory
 from moc_env.github import GitHubClient
 from moc_env.local_repository import LocalGitHubClient
@@ -158,7 +157,6 @@ class DirectoryGitHubClient(GitHubClient):
 def inventory(client, **kwargs):
     return collect_chart_inventory(
         client,
-        include_reference=True,
         include_overrides=True,
         **kwargs,
     )
@@ -173,10 +171,6 @@ def without_source_line(text: str, output_format: str) -> str:
 
 
 def render_view(inventory, view, output_format):
-    """Render like the CLI: the page view is dispatched by cli, not charts."""
-
-    if view == "page":
-        return render_chart_page(inventory)
     return render_chart_inventory(inventory, view=view, format=output_format)
 
 
@@ -218,13 +212,9 @@ class LocalChartsTest(unittest.TestCase):
                 ("cluster", "text"),
                 ("cluster", "markdown"),
                 ("cluster", "json"),
-                ("reference", "text"),
-                ("reference", "markdown"),
-                ("reference", "json"),
                 ("overrides", "text"),
                 ("overrides", "markdown"),
                 ("overrides", "json"),
-                ("page", "markdown"),
             ]
             for view, output_format in combinations:
                 with self.subTest(view=view, format=output_format):
@@ -251,13 +241,9 @@ class LocalChartsTest(unittest.TestCase):
             ("cluster", "text"),
             ("cluster", "markdown"),
             ("cluster", "json"),
-            ("reference", "text"),
-            ("reference", "markdown"),
-            ("reference", "json"),
             ("overrides", "text"),
             ("overrides", "markdown"),
             ("overrides", "json"),
-            ("page", "markdown"),
         ]:
             with self.subTest(view=view, format=output_format):
                 self.assertEqual(

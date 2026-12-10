@@ -7,15 +7,14 @@ COMPLETION_SHELL ?= $(shell basename "$${SHELL:-/bin/bash}")
 COMPLETION_RC ?= $(if $(filter zsh,$(COMPLETION_SHELL)),$(HOME)/.zshrc,$(HOME)/.bashrc)
 ARGS ?=
 SAMPLE_DIR ?= reports/samples
-EXAMPLE_DIR ?= docs/examples
 
 .PHONY: help setup completion-init test lint typecheck coverage check \
-        build lock clean clean-all sample-reports cli sample-live update-samples
+        build lock clean clean-all sample-reports cli sample-live
 
 help: ## Show available targets and common variables
 	@printf 'moc-env Makefile\n\n'
 	@printf 'Usage:\n'
-	@printf '  make <target> [ARGS="..."] [SAMPLE_DIR=reports/samples] [EXAMPLE_DIR=docs/examples]\n\n'
+	@printf '  make <target> [ARGS="..."] [SAMPLE_DIR=reports/samples]\n\n'
 	@printf 'Targets:\n'
 	@awk 'BEGIN { FS = ":.*##" } /^[a-zA-Z0-9_.%-]+:.*##/ { printf "  %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 	@printf '\nCommon variables:\n'
@@ -24,7 +23,6 @@ help: ## Show available targets and common variables
 	@printf '  %-18s %s\n' 'COMPLETION_RC' 'Completion startup file (default: shell rc file)'
 	@printf '  %-18s %s\n' 'ARGS' 'CLI subcommand and arguments, quoted if needed'
 	@printf '  %-18s %s\n' 'SAMPLE_DIR' 'Generated live samples (default: reports/samples)'
-	@printf '  %-18s %s\n' 'EXAMPLE_DIR' 'Reviewed live examples (default: docs/examples)'
 	@printf '\nCredential variables are read directly by the CLI:\n'
 	@printf '  GITHUB_TOKEN, GITHUB_BWS_SECRET_ID, GITHUB_BWS_SECRET_ID_KEYCHAIN_SERVICE,\n'
 	@printf '  GITHUB_BWS_SECRET_ID_KEYCHAIN_ACCOUNT, BWS_ACCESS_TOKEN,\n'
@@ -82,30 +80,15 @@ check: lint typecheck coverage ## Run lint, type checks, tests, coverage, compil
 sample-reports: ## Regenerate deterministic offline sample reports
 	$(UV) run --locked python tools/generate_sample_reports.py
 
-cli: ## Run the CLI: make cli ARGS="charts --view page"
+cli: ## Run the CLI: make cli ARGS="charts --view cluster"
 	$(UV) run --locked moc-env $(ARGS)
 
 sample-live: ## Generate live charts and status samples into $(SAMPLE_DIR)
 	@mkdir -p "$(SAMPLE_DIR)"
 	$(UV) run --locked moc-env charts --output "$(SAMPLE_DIR)/charts-summary.md"
-	$(UV) run --locked moc-env charts --view page --output "$(SAMPLE_DIR)/charts-page.md"
+	$(UV) run --locked moc-env charts --view cluster --output "$(SAMPLE_DIR)/charts-cluster.md"
 	$(UV) run --locked moc-env status oac-prod --output "$(SAMPLE_DIR)/status-oac-prod.md"
 	$(UV) run --locked moc-env status compliant-dev --output "$(SAMPLE_DIR)/status-compliant-dev.md"
-
-update-samples: ## Copy generated samples into $(EXAMPLE_DIR)
-	@set -eu; \
-	samples="charts-summary.md charts-page.md status-oac-prod.md status-compliant-dev.md"; \
-	for sample in $$samples; do \
-	  if [ ! -f "$(SAMPLE_DIR)/$$sample" ]; then \
-	    printf 'Missing sample in SAMPLE_DIR=%s: %s. Run make sample-live first.\n' "$(SAMPLE_DIR)" "$$sample" >&2; \
-	    exit 1; \
-	  fi; \
-	done; \
-	mkdir -p "$(EXAMPLE_DIR)"; \
-	for sample in $$samples; do \
-	  cp "$(SAMPLE_DIR)/$$sample" "$(EXAMPLE_DIR)/$$sample"; \
-	done; \
-	printf 'Copied samples to %s. Review the diff before committing.\n' "$(EXAMPLE_DIR)"
 
 lock: ## Refresh uv.lock
 	$(UV) lock

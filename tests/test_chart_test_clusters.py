@@ -152,13 +152,6 @@ class ChartTestClustersTest(unittest.TestCase):
         self.assertEqual(scope["hidden_test_clusters"], ["guest1"])
         self.assertEqual(scope["test_clusters"], ["guest1"])
 
-    def test_page_scope_excludes_guest_cluster_section(self):
-        code, output, _ = self.run_cli("--view", "page")
-        self.assertEqual(code, 0)
-        self.assertIn("### h-infra (hub)", output)
-        self.assertIn("### h-workload0 (workload)", output)
-        self.assertNotIn("### guest1 (workload)", output)
-
     def test_cli_hub_test_name_is_a_clean_registry_error(self):
         code, output, error = self.run_cli(tests=("h-infra",))
         self.assertEqual((code, output), (2, ""))

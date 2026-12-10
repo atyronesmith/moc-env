@@ -239,9 +239,6 @@ class CliDispatchTest(unittest.TestCase):
             "status-hub",
             "status-workload",
             "list",
-            "document-values",
-            "refresh-doc-catalog",
-            "discover-values",
             "completion",
         ):
             with self.subTest(command=command):
