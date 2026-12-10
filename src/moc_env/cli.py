@@ -58,7 +58,6 @@ from .cli_support import (
     add_credential_arguments,
     add_format_argument,
     add_output,
-    add_redaction_arguments,
     configure_diff,
     configure_status,
     diff_handler,
@@ -96,7 +95,6 @@ def _add_report_arguments(
 def _configure_list(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--format", choices=("text", "json"), default="text", help="Output format")
     _add_credential_arguments(parser)
-    add_redaction_arguments(parser)
 
 
 def _configure_completion(parser: argparse.ArgumentParser) -> None:
@@ -251,7 +249,7 @@ def _list_handler(args: argparse.Namespace, **_context: Any) -> int:
             width=_text_output_width(args, default=REPORT_LIST_TEXT_WIDTH),
         )
     )
-    return write_output(args, rendered, f"{args.format} environment list", source=environments)
+    return write_output(args, rendered, f"{args.format} environment list")
 
 
 def _charts_handler(
@@ -432,16 +430,14 @@ def _status_handler(
     if args.format == "json":
         rendered = render_json(report_dict)
     elif args.format == "markdown":
-        rendered = render_markdown(
-            report_dict, redact=bool(getattr(args, "redact", False))
-        )
+        rendered = render_markdown(report_dict)
     else:
         rendered = render_text(
             report_dict,
             details=args.details,
             width=_text_output_width(args),
         )
-    exit_code = write_output(args, rendered, f"{args.format} report", source=report_dict)
+    exit_code = write_output(args, rendered, f"{args.format} report")
     if exit_code:
         return exit_code
     if report.rate_limited:

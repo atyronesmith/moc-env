@@ -201,6 +201,5 @@ def verify_handler(args: argparse.Namespace, **_context: Any) -> int:
         args,
         render_live_report(report, args.format),
         f"{args.format} verification report",
-        source=report,
     )
     return result or (1 if report["summary"]["drift"] or report["summary"]["unverifiable"] else 0)

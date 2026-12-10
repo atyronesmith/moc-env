@@ -140,14 +140,6 @@ class HubAgentLabelsTest(unittest.TestCase):
         self.assertIn("Set it to `bu-ist-demo-worker`", markdown)
         self.assertNotIn("verify the NodePool selector", markdown)
 
-        redacted = render_markdown(report.to_dict(), redact=True)
-        self.assertNotIn("11:22:33:44:55:66", redacted)
-        self.assertIn(
-            "Use the MAC documented in "
-            "[hub-images/group_vars/bu-ist-demo-infra/vars.yml]",
-            redacted,
-        )
-
     def test_parse_hub_variable_macs_handles_scalars_and_lists(self) -> None:
         macs = parse_hub_variable_macs(
             {

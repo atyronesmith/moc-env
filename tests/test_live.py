@@ -93,29 +93,7 @@ class VerifyLiveTest(unittest.TestCase):
         self.assertEqual((matched["verdict"], matched["live"]), ("match", "node-a09"))
         self.assertEqual(len(report["sections"]["Nodes"]), 11)
 
-    def test_report_carries_sensitive_terms_for_redaction(self):
-        report = self.report()
-        records = report["sensitive"]
-        collected = {value for record in records for value in record.values()}
-        # Declared hardware node names, live node names, the capturing user,
-        # and the API hostname are all collectible redaction terms.
-        self.assertIn("NODE-A01", collected)
-        self.assertIn("node-a09", collected)
-        self.assertIn("fixture-reader", collected)
-        self.assertIn("api.fixture.invalid", collected)
-        # Role-and-ordinal host names stay visible by design.
-        self.assertNotIn("test-env-workload0-gpu-6", collected)
-
-    def test_json_rendering_skips_the_sensitive_terms_carrier(self):
-        report = self.report()
-        rendered = render_live_report(report, "json")
-        data = json.loads(rendered)
-        self.assertNotIn("sensitive", data)
-        self.assertNotIn("sensitive", list(data))
-        # The carrier is still part of the report dict for term collection.
-        self.assertIn("sensitive", report)
-
-    def test_markdown_rendering_skips_the_sensitive_terms_carrier(self):
+    def test_markdown_rendering_omits_capture_user_and_api_host(self):
         rendered = render_live_report(self.report(), "markdown")
         self.assertNotIn("fixture-reader", rendered)
         self.assertNotIn("api.fixture.invalid", rendered)

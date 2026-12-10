@@ -10,7 +10,6 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from time import monotonic
 from typing import Any
-from urllib.parse import urlsplit
 
 import yaml
 
@@ -498,51 +497,12 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
               "snapshot": snapshot.manifest,
               "sources": {APPS: inventory.sha, INFRA: client.resolve_commit(INFRA)},
               "sections": sections, "undeclared": undeclared,
-              "sensitive": _sensitive_records(hosts, live_nodes, snapshot.manifest),
               "summary": {verdict: sum(row["verdict"] == verdict for rows in sections.values() for row in rows) for verdict in verdicts}}
     if hub is not None:
         report["hub"] = hub
     else:
         report["workload"] = workload
     return report
-
-
-def _sensitive_records(
-    hosts: list[dict[str, Any]] | None,
-    live_nodes: dict[str, str],
-    manifest: dict[str, Any],
-) -> list[dict[str, str]]:
-    """Identifiers a published verify-live report must not contain.
-
-    The report embeds hardware node names inside display strings and, in JSON,
-    the snapshot manifest with the capturing user and API URL, so redaction
-    term collection cannot find them by key alone. These records give the
-    collector the same values under its recognized keys; renderers skip the
-    carrier, and role-and-ordinal host names stay visible by design.
-    """
-
-    records: list[dict[str, str]] = []
-    for host in hosts or []:
-        for key in ("node_name", "bmc_hostname"):
-            value = host.get(key)
-            if isinstance(value, str) and value.strip():
-                records.append({key: value.strip()})
-    for name in sorted(set(live_nodes.values())):
-        records.append({"node_name": name})
-    user = manifest.get("user")
-    if isinstance(user, str) and user.strip():
-        records.append({"capture_user": user.strip()})
-    api_url = manifest.get("api_url")
-    if isinstance(api_url, str) and api_url.strip():
-        try:
-            api_host = urlsplit(
-                api_url if "://" in api_url else f"https://{api_url}"
-            ).hostname
-        except ValueError:
-            api_host = None
-        if api_host:
-            records.append({"api_host": api_host.lower()})
-    return records
 
 
 def _ready_total(containers: list[dict[str, Any]]) -> str | None:
@@ -617,11 +577,7 @@ def _row_evidence(row: dict[str, Any], section: str) -> str:
 def render_live_report(report: dict[str, Any], format: str = "text") -> str:
     """Use shared JSON and Markdown table machinery and CLI output conventions."""
     if format == "json":
-        # The sensitive-terms carrier exists for redaction collection only.
-        public = {
-            key: value for key, value in report.items() if key != "sensitive"
-        }
-        return render_json(public)
+        return render_json(report)
     title = f"{report.get('hub') or report.get('workload')} · live verification · snapshot {report['snapshot']['timestamp']}"
     lines = [("# " if format == "markdown" else "") + title, "",
             "RESULT: " + " · ".join(f"{count} {verdict}" for verdict, count in report["summary"].items())]
