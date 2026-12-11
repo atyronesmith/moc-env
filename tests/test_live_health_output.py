@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from moc_env.capture_live import reduce_object
+from moc_env.live_source import SnapshotLiveSource, reduce_object
 from moc_env.verify_live import LocalRepositories, render_live_report, verify_live
 
 
@@ -24,7 +24,7 @@ class LiveHealthOutputTest(unittest.TestCase):
         self.client = LocalRepositories(FIXTURES / "repos")
 
     def report(self):
-        return verify_live(self.client, "test-env", "test-env-workload0", self.snapshot)
+        return verify_live(self.client, "test-env", "test-env-workload0", SnapshotLiveSource(self.snapshot))
 
     def pod(self, name, node, ready, restarts, **status):
         return {

@@ -18,7 +18,8 @@ from unittest.mock import patch
 from moc_env import cli
 from moc_env.charts import ChartInventoryError, collect_chart_inventory
 from moc_env.live_cli import LiveProgressReporter, _declared_workload
-from moc_env.verify_live import LocalRepositories, Snapshot, _values, verify_live
+from moc_env.live_source import SnapshotLiveSource
+from moc_env.verify_live import LocalRepositories, _values, verify_live
 
 
 FIXTURES = (Path(__file__).parent / "fixtures/live").resolve()
@@ -41,7 +42,8 @@ class VerifyProgressTest(unittest.TestCase):
             patch("urllib.request.urlopen", side_effect=AssertionError("no HTTP")),
             patch("moc_env.verify_live.monotonic", side_effect=lambda: next(ticks) / 10),
         ):
-            return verify_live(self.client, "test-env", WORKLOAD, FIXTURES / "workload0", progress=progress)
+            return verify_live(self.client, "test-env", WORKLOAD,
+                            SnapshotLiveSource(FIXTURES / "workload0"), progress=progress)
 
     def verify_cli(self, format="text", force=False, tty=False, output=None, verbose=False):
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -69,10 +71,6 @@ class VerifyProgressTest(unittest.TestCase):
         return code, stdout.getvalue(), stderr.getvalue(), flushes
 
     def test_callback_order_positions_totals_verdicts_and_sections(self):
-        def manifest(directory):
-            self.assertEqual(self.events[-1]["event"], "manifest")
-            return Snapshot(directory)
-
         def inventory(*args, **kwargs):
             self.assertEqual(self.events[-1]["event"], "inventory")
             self.assertTrue(callable(kwargs["progress"]))
@@ -83,12 +81,11 @@ class VerifyProgressTest(unittest.TestCase):
             return _values(*args, **kwargs)
 
         with (
-            patch("moc_env.verify_live.Snapshot", side_effect=manifest),
             patch("moc_env.verify_live.collect_chart_inventory", side_effect=inventory),
             patch("moc_env.verify_live._values", side_effect=values),
         ):
             report = self.verify(self.events.append)
-        self.assertEqual([event["event"] for event in self.events[:2]], ["manifest", "inventory"])
+        self.assertEqual(self.events[0]["event"], "inventory")
         reads = [event for event in self.events if event["event"] == "chart"]
         self.assertTrue(reads)
         self.assertTrue(all(event["repository"] == "CCI-MOC/oac-apps" for event in reads))
@@ -361,7 +358,7 @@ class VerifyProgressTest(unittest.TestCase):
         output = self.directory.resolve() / "synthetic capture"
         self.assertEqual(code, 0)
         self.assertEqual(stdout.getvalue(),
-                        f"Snapshot: {output} · 19 kinds · 0 forbidden · 0s\n"
+                        f"Snapshot: {output} · 18 kinds · 0 forbidden · 0s\n"
                         f"Next: moc-env verify-live test-env --workload {WORKLOAD} --snapshot {shlex.quote(str(output))}\n")
         self.assertTrue((output / "manifest.json").is_file())
 

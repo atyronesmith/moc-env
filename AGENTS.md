@@ -13,7 +13,7 @@ operations; see `docs/design/2026-12-10-ops-refocus-plan.md`.
 ## Rules
 
 - Read-only: never push, open PRs, comment, or mutate GitHub or clusters.
-  `capture-live` is the only code path that runs `oc`, and only `oc get`.
+  `oc` runs only from `live_source.py` (via `capture-live` and `verify-live --context`), and only `oc get`.
 - Runtime dependencies are the standard library plus PyYAML. Adding one needs
   an explicit decision.
 - Never accept a credential on the command line. Tokens come from
@@ -28,7 +28,7 @@ operations; see `docs/design/2026-12-10-ops-refocus-plan.md`.
 - `checks.py`, `cross_repo.py`, `phases.py`, `suggestions.py`, `check_descriptions.py`: the `status` check engine.
 - `observed.py`, `model.py`: repository observations and the check/report model.
 - `charts.py`, `feature_charts.py`, `chart_overrides.py`: `oac-apps` chart inventory.
-- `capture_live.py`, `verify_live.py`: live snapshot boundary and offline verification.
+- `live_source.py`: `LiveSource` with `OcLiveSource` (lazy `oc get`) and `SnapshotLiveSource`; `capture_live.py` (`open_live`, snapshot writer) and `verify_live.py` (checks over any source; each section declares its kinds).
 - `github.py`, `github_tarball.py`, `github_cache.py`, `local_repository.py`: repository readers.
 - `report.py`, `report_fields.py`, `text_table.py`: text, JSON, and Markdown rendering.
 - `data/environments.yaml`: packaged configuration (repositories by role, environment registry); `MOC_ENV_CONFIG` overrides it.

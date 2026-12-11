@@ -3,7 +3,9 @@
 **Status:** implemented by `capture-live` and `verify-live`.
 
 Existing commands remain repository-only. The opt-in `capture-live` command is
-the only cluster boundary; `verify-live` never invokes oc or contacts a cluster.
+a cluster boundary; `verify-live --snapshot` never invokes oc or contacts a cluster,
+while `verify-live --context NAME` reads the cluster live through `oc --context NAME get`
+(see `live_source.py`: `OcLiveSource` and `SnapshotLiveSource` behind one `LiveSource`).
 Environment arguments select declarations, not a different oc context. The
 scope is either one workload or the environment's hub, selected with
 `--workload` or `--hub`. Full workload names and `workloadN` suffixes both
@@ -20,7 +22,7 @@ uv run --locked moc-env capture-live test-env --hub \
 ```
 
 `capture-live` reads the current oc cluster; the example requires an appropriate
-synthetic cluster session. `verify-live` is an offline snapshot comparison: it
+synthetic cluster session. With `--snapshot`, `verify-live` is an offline comparison: it
 never reads live cluster state. Use `--repository-root` for entirely local
 declarations, or `--offline` for cached GitHub declarations without network
 access. Without either option, it may fetch declarations from GitHub.

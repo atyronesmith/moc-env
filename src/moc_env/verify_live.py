@@ -1,4 +1,4 @@
-"""Offline declared-versus-snapshot comparisons. This module never invokes oc."""
+"""Declared-versus-live comparisons over a LiveSource. This module never invokes oc itself."""
 
 from __future__ import annotations
 
@@ -16,13 +16,23 @@ import yaml
 from . import feature_charts
 from .charts import ChartInventoryError, collect_chart_inventory
 from .github import GitHubClient
+from .live_source import LiveSource
 from .observed import find_cluster_hosts
 from .report import markdown_table, render_json
 from .repositories import OAC_APPS_REPOSITORY, OAC_INFRA_REPOSITORY
 
 APPS = OAC_APPS_REPOSITORY
 INFRA = OAC_INFRA_REPOSITORY
-TRACKING = "argocd.argoproj.io/tracking-id"
+NODES = "nodes"
+QUOTAS = "resourcequotas"
+DATA_SCIENCE_CLUSTERS = "datascienceclusters.datasciencecluster.opendatahub.io"
+HARDWARE_PROFILES = "hardwareprofiles.infrastructure.opendatahub.io"
+PODS = "pods"
+SECTION_KINDS = {"Nodes": (NODES,), "Quotas": (QUOTAS,),
+                "OpenShift AI": (DATA_SCIENCE_CLUSTERS, HARDWARE_PROFILES), "Health": (PODS,)}
+# Captured but not evaluated yet; evaluated by upcoming checks.
+PENDING_KINDS = ("clusterversions.config.openshift.io", "clusteroperators.config.openshift.io",
+                "applications.argoproj.io", "certificates.cert-manager.io")
 VERDICTS = ("match", "drift", "expected-absent", "unverifiable")
 ALL_VERDICTS = (*VERDICTS, "forbidden")
 
@@ -55,83 +65,9 @@ class LocalRepositories(GitHubClient):
         return "local"
 
 
-class Snapshot:
-    """Read only manifest-listed files; denied/missing/malformed never means empty."""
-
-    def __init__(self, directory: Path):
-        self.directory = directory.resolve()
-        self.manifest = json.loads((directory / "manifest.json").read_text())
-        if not isinstance(self.manifest, dict):
-            raise ValueError("snapshot manifest must be a JSON object")
-        if self.manifest.get("schema_version") != 1:
-            raise ValueError("unsupported snapshot schema_version")
-        self.resources = self.manifest.get("resources", {})
-        if not isinstance(self.resources, dict) or not all(
-            isinstance(key, str) and isinstance(entry, dict)
-            for key, entry in self.resources.items()
-        ):
-            raise ValueError("snapshot resources must be a mapping of resource descriptions")
-        self.cache: dict[str, tuple[list[dict[str, Any]] | None, str]] = {}
-
-    def read(self, key: str) -> tuple[list[dict[str, Any]] | None, str]:
-        if key in self.cache:
-            return self.cache[key]
-        entry = self.resources.get(key, {})
-        if key in self.manifest.get("forbidden", []):
-            return None, f"{key}: Forbidden"
-        status = entry.get("status", "not captured")
-        if status == "not-served":
-            return [], ""  # API discovery confirmed absence, not a denied read.
-        if status != "captured":
-            return None, f"{key}: {status}"
-        path = (self.directory / entry.get("file", f"{key}.json")).resolve()
-        if not path.is_relative_to(self.directory):
-            raise ValueError("snapshot file escapes its directory")
-        try:
-            data = json.loads(path.read_text())
-            if not isinstance(data, dict):
-                raise ValueError("snapshot file must be a JSON object")
-            items = data["items"]
-            metadata = data.get("metadata")
-            continued = isinstance(metadata, dict) and bool(
-                metadata.get("continue")
-            )
-            if (
-                not isinstance(items, list)
-                or not all(isinstance(item, dict) for item in items)
-                or continued
-            ):
-                raise ValueError("not a complete resource list")
-            result: tuple[list[dict[str, Any]] | None, str] = items, ""
-        except (OSError, ValueError, KeyError, TypeError):
-            result = None, f"{key}: missing or invalid snapshot file"
-        self.cache[key] = result
-        return result
-
-    def kind_keys(self, kind: str) -> list[str]:
-        return [key for key, entry in self.resources.items() if entry.get("kind") == kind]
-
-    def tracked(self, application: str) -> list[str]:
-        found = []
-        for key in sorted(self.resources):
-            objects, _ = self.read(key)
-            for obj in objects or []:
-                metadata = obj.get("metadata") or {}
-                value = (metadata.get("annotations") or {}).get(TRACKING, "")
-                if not isinstance(value, str):
-                    continue
-                # Argo's annotation is app:group/Kind:namespace/name. Require
-                # self-reference so copied annotations on controller children
-                # cannot masquerade as Argo-applied resources.
-                match = re.fullmatch(r"([^:]+):([^/]*)/([^:]+):([^/]*)/(.+)", value)
-                if not match or match[1] != application:
-                    continue
-                group = obj.get("apiVersion", "").partition("/")[0] if "/" in obj.get("apiVersion", "") else ""
-                if (match[2], match[3], match[4], match[5]) != (
-                    group, obj.get("kind"), metadata.get("namespace") or "", metadata.get("name")):
-                    continue
-                found.append(f"{obj['kind']}:{metadata.get('namespace') or ''}/{metadata['name']}")
-        return sorted(set(found))
+def required_kinds() -> tuple[str, ...]:
+    """Every kind the sections below read, plus the kinds evaluated later."""
+    return tuple(sorted({kind for kinds in SECTION_KINDS.values() for kind in kinds} | set(PENDING_KINDS)))
 
 
 def _row(name: str, verdict: str, declared: Any, live: Any, detail: str = "") -> dict[str, Any]:
@@ -199,20 +135,20 @@ def template_kinds(texts: list[str]) -> tuple[set[tuple[str | None, str]], bool]
     return kinds, unresolved or not kinds
 
 
-def _chart_visibility(snapshot: Snapshot, texts: list[str]) -> tuple[str, bool]:
+def _chart_visibility(source: LiveSource, texts: list[str]) -> tuple[str, bool]:
     """Only complete readable template-kind coverage can establish absence."""
     kinds, unresolved = template_kinds(texts)
     problems = []
     forbidden = 0
     other = 0
     for group, kind in sorted(kinds, key=str):
-        keys = [key for key in snapshot.kind_keys(kind)
-                if group is None or snapshot.resources[key].get("group", key.partition(".")[2]) == group]
+        keys = [key for key in source.kind_keys(kind)
+                if group is None or source.resources[key].get("group", key.partition(".")[2]) == group]
         if not keys:
             problems.append(f"{kind}: not captured")
             other += 1
         for key in keys:
-            _, error = snapshot.read(key)
+            _, error = source.read(key)
             if error:
                 problems.append(error)
                 if error.endswith(": Forbidden"):
@@ -247,10 +183,10 @@ def chart_templates(client: GitHubClient, tree: dict[str, Any], chart: str,
     return texts
 
 
-def verify_live(client: GitHubClient, environment: str, workload: str | None, directory: Path,
+def verify_live(client: GitHubClient, environment: str, workload: str | None, source: LiveSource,
                 *, hub: str | None = None,
                 progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
-    """Compare snapshot evidence, optionally emitting report-independent events."""
+    """Compare live or snapshot evidence, optionally emitting report-independent events."""
     def emit(event: str, **details: Any) -> None:
         if progress is not None:
             progress({"event": event, **details})
@@ -262,13 +198,11 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
         files_read += 1
         emit("chart", stage=stage, action=action, repository=repository, path=path)
 
-    emit("manifest", message="Reading snapshot manifest")
-    snapshot = Snapshot(directory)
     if hub is not None:
-        if snapshot.manifest.get("scope") != "hub" or snapshot.manifest.get("hub") != hub:
-            raise ValueError(f"snapshot hub {snapshot.manifest.get('hub')} does not match requested hub {hub}")
-    elif snapshot.manifest.get("workload") != workload:
-        raise ValueError(f"snapshot workload {snapshot.manifest.get('workload')} does not match requested workload {workload}")
+        if source.manifest.get("scope") != "hub" or source.manifest.get("hub") != hub:
+            raise ValueError(f"snapshot hub {source.manifest.get('hub')} does not match requested hub {hub}")
+    elif source.manifest.get("workload") != workload:
+        raise ValueError(f"snapshot workload {source.manifest.get('workload')} does not match requested workload {workload}")
     emit("inventory", message="Reading chart declarations")
     inventory_started = monotonic()
     inventory = collect_chart_inventory(client, environment, None if hub else workload,
@@ -315,9 +249,9 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
                 paths.append(path)
         values, sources = _values(client, tree, paths)
         resolved[chart] = values, sources
-        live = snapshot.tracked(f"hub-{chart}" if hub else f"{workload}-{chart}")
+        live = source.tracked(f"hub-{chart}" if hub else f"{workload}-{chart}")
         templates = chart_templates(client, tree, chart)
-        visibility, only_forbidden = _chart_visibility(snapshot, templates)
+        visibility, only_forbidden = _chart_visibility(source, templates)
         enabled = values.get("enabled", True) is not False
         if enabled and live:
             verdict = "match"
@@ -341,7 +275,7 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
     emit("charts_end", total=len(cluster.rows), elapsed=monotonic() - charts_started)
 
     emit("section", section="Nodes")
-    nodes, node_error = snapshot.read("nodes")
+    nodes, node_error = source.read(NODES)
     live_nodes = {obj["metadata"]["name"].casefold(): obj["metadata"]["name"] for obj in nodes or []}
     cluster_name = hub if hub is not None else workload or ""
     hosts_text = client.get_file(INFRA, "infra/inventory/00hosts.yaml")
@@ -369,7 +303,7 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
 
     emit("section", section="Quotas")
     if hub is None:
-        quotas, quota_error = snapshot.read("resourcequotas")
+        quotas, quota_error = source.read(QUOTAS)
         values, _ = resolved.get("user-projects", ({}, {}))
         for project in values.get("projects", []):
             name = project["name"]
@@ -387,7 +321,7 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
     emit("section", section="OpenShift AI")
     rhoai, sources = resolved.get("rhoai", ({}, {}))
     if rhoai and hub is None:
-        dscs, dsc_error = snapshot.read("datascienceclusters.datasciencecluster.opendatahub.io")
+        dscs, dsc_error = source.read(DATA_SCIENCE_CLUSTERS)
         dsc_values = rhoai.get("dataScienceCluster", {})
         components = dsc_values.get(f"v{rhoai.get('rhoaiVersion', 2)}", dsc_values).get("components", {})
         found = [obj for obj in dscs or [] if obj.get("metadata", {}).get("name") == dsc_values.get("name", "default-dsc")]
@@ -406,7 +340,7 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
                 key = "enabled" if rhoai.get("enabled") is False else f"dataScienceCluster.v{rhoai.get('rhoaiVersion', 2)}.components.{name}"
                 detail = f"{sources.get(key, 'unknown source')} {key}: {rhoai.get('enabled') if key == 'enabled' else wanted}"
             sections["OpenShift AI"].append(_row(f"component/{name}", verdict, wanted, actual, detail))
-        profiles, profile_error = snapshot.read("hardwareprofiles.infrastructure.opendatahub.io")
+        profiles, profile_error = source.read(HARDWARE_PROFILES)
         actual_profiles = {obj["metadata"]["name"]: obj for obj in profiles or []
                         if obj.get("metadata", {}).get("namespace") == rhoai.get("applicationsNamespace", "redhat-ods-applications")}
         expected_profiles = {item["name"]: item for item in rhoai.get("hardwareProfiles", [])}
@@ -448,7 +382,7 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
                 "disabled" if disabled else wanted_profile, actual_profile, detail))
 
     emit("section", section="Health")
-    pods, pod_error = snapshot.read("pods")
+    pods, pod_error = source.read(PODS)
     reported_pods: dict[str, list[dict[str, Any]]] = {}
     for pod in pods or []:
         status = pod.get("status", {})
@@ -472,7 +406,7 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
                     for container in status.get(field, [])
                     for key in ("waiting", "terminated")
                     if (state := (container.get("state") or {}).get(key) or {}).get("reason")), None),
-                "age_seconds": _age_seconds(snapshot.manifest.get("timestamp"), metadata.get("creationTimestamp")),
+                "age_seconds": _age_seconds(source.manifest.get("timestamp"), metadata.get("creationTimestamp")),
             })
     if pod_error:
         sections["Health"].append({**_row("pods", "unverifiable", "Ready", None, pod_error), "pods": []})
@@ -494,8 +428,8 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, di
         if not nodes and not reported_pods:
             sections["Health"].append({**_row("pods", "match", "Ready", f"{len(pods or [])} pods checked"), "pods": []})
     verdicts = (*VERDICTS, "forbidden") if hub is not None else VERDICTS
-    report = {"environment": environment, "scope": "hub" if hub else "workload",
-              "snapshot": snapshot.manifest,
+    report: dict[str, Any] = {"environment": environment, "scope": "hub" if hub else "workload",
+              "snapshot": source.manifest,
               "sources": {APPS: inventory.sha, INFRA: client.resolve_commit(INFRA)},
               "sections": sections, "undeclared": undeclared,
               "summary": {verdict: sum(row["verdict"] == verdict for rows in sections.values() for row in rows) for verdict in verdicts}}
@@ -579,12 +513,16 @@ def render_live_report(report: dict[str, Any], format: str = "text") -> str:
     """Use shared JSON and Markdown table machinery and CLI output conventions."""
     if format == "json":
         return render_json(report)
-    title = f"{report.get('hub') or report.get('workload')} · live verification · snapshot {report['snapshot']['timestamp']}"
+    manifest = report["snapshot"]
+    live = manifest.get("source") == "live"
+    origin = f"live {manifest.get('context') or 'current context'} · " if live else "snapshot "
+    title = f"{report.get('hub') or report.get('workload')} · live verification · {origin}{manifest['timestamp']}"
     lines = [("# " if format == "markdown" else "") + title, "",
             "RESULT: " + " · ".join(f"{count} {verdict}" for verdict, count in report["summary"].items())]
-    if report["snapshot"].get("identity_verified") is not True:
-        reason = " ".join(str(report["snapshot"].get("identity_reason", "not recorded in manifest")).split())
-        lines.append(f"Snapshot's cluster identity was not verified: {reason}.")
+    if manifest.get("identity_verified") is not True:
+        reason = " ".join(str(manifest.get("identity_reason", "not recorded in manifest")).split())
+        subject = "Live cluster" if live else "Snapshot's cluster"
+        lines.append(f"{subject} identity was not verified: {reason}.")
     lines.append("")
     for section, rows in report["sections"].items():
         lines.extend([("## " if format == "markdown" else "") + section, ""])
@@ -615,5 +553,5 @@ def render_live_report(report: dict[str, Any], format: str = "text") -> str:
         if format != "markdown" or notes:
             lines.append("")
     lines.extend(["Sources: " + "  ".join(f"{repo}@{sha}" for repo, sha in report["sources"].items()),
-                "Snapshot evidence only; chart matches indicate tracked-object presence, not full manifest equality."])
+                f"{'Live' if live else 'Snapshot'} evidence only; chart matches indicate tracked-object presence, not full manifest equality."])
     return "\n".join(lines) + "\n"

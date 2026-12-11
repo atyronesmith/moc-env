@@ -154,7 +154,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     commands: dict[str, tuple[str, Callable[[argparse.ArgumentParser], None], Handler]] = {
         "capture-live": ("Capture read-only live JSON with an existing oc session", configure_capture, capture_handler),
-        "verify-live": ("Compare repository declarations with an offline live snapshot", configure_verify, verify_handler),
+        "verify-live": ("Compare repository declarations with a live cluster or an offline snapshot", configure_verify, verify_handler),
         "status": ("Report combined hub and workload repository configuration state", _configure_status, _status_handler),
         "diff": ("Compare repository configuration state for two environments", configure_diff, _diff_handler),
         "charts": ("Print which charts each hub and workload cluster receives from oac-apps", _configure_charts, _charts_handler),

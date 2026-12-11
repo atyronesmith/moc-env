@@ -15,6 +15,7 @@ from unittest.mock import patch
 from moc_env import cli
 from moc_env.capture_live import capture_live
 from moc_env.checks import list_environments
+from moc_env.live_source import SnapshotLiveSource
 from moc_env.verify_live import LocalRepositories, render_live_report, verify_live
 
 
@@ -302,7 +303,7 @@ class UndeclaredHardwareProfilesTest(unittest.TestCase):
         } for name in names]}))
 
     def report(self):
-        return verify_live(self.client, "test-env", "test-env-workload0", self.snapshot)
+        return verify_live(self.client, "test-env", "test-env-workload0", SnapshotLiveSource(self.snapshot))
 
     def invoke(self, format):
         stdout, stderr = io.StringIO(), io.StringIO()

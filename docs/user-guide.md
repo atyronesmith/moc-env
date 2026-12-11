@@ -29,7 +29,7 @@ view.
 | `moc-env charts` | Show chart groups, feature labels, per-cluster received charts, or per-cluster value overrides | Yes | With `--output` | No |
 | `moc-env diff ENV_A ENV_B` | Compare two environments' repository structure | Yes | With `--output` | No |
 | `moc-env capture-live ENV` | Capture a read-only live snapshot with an existing `oc` session | Optional | New snapshot directory | No |
-| `moc-env verify-live ENV` | Compare declarations with a captured snapshot | Optional | With `--output` | No |
+| `moc-env verify-live ENV` | Compare declarations with a live cluster (`--context NAME`) or a captured snapshot (`--snapshot DIR`) | Optional | With `--output` | No |
 
 ### Live snapshot progress
 
@@ -59,7 +59,7 @@ Required:
 Optional:
 
 - `gh`, as a token source (`gh auth token`);
-- `oc` with an existing login, for `capture-live` only.
+- `oc` with an existing login, for `capture-live` and `verify-live --context`.
 
 Install and verify:
 
@@ -912,8 +912,8 @@ Current commands do not:
 - mutate MOC repositories;
 - create branches, commits, worktrees, or pull requests;
 - approve, merge, close, comment on, or force-push a PR;
-- connect to a live OpenShift or Argo CD cluster, except `capture-live`, which
-  runs read-only `oc get` with an existing session;
+- connect to a live OpenShift or Argo CD cluster, except `capture-live` and
+  `verify-live --context`, which run read-only `oc get` with an existing session;
 - claim deployment, health, or compliance.
 
 Reports remain local unless you deliberately publish them with an external

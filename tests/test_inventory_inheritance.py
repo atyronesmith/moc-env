@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -209,12 +208,9 @@ class InventoryInheritanceTest(unittest.TestCase):
             read=lambda key: (nodes if key == "nodes" else [], ""),
         )
         charts = SimpleNamespace(clusters=[SimpleNamespace(error="", rows=[])], sha="1" * 40)
-        with (
-            patch("moc_env.verify_live.Snapshot", return_value=snapshot),
-            patch("moc_env.verify_live.collect_chart_inventory", return_value=charts),
-        ):
+        with patch("moc_env.verify_live.collect_chart_inventory", return_value=charts):
             report = verify_live(
-                AuroraInventoryClient(self.document), ENVIRONMENT, WORKLOAD, Path("aurora-snapshot")
+                AuroraInventoryClient(self.document), ENVIRONMENT, WORKLOAD, snapshot
             )
         rows = report["sections"]["Nodes"]
         self.assertEqual(rows[0]["declared"], 2)

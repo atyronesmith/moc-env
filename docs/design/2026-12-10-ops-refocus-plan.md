@@ -1,6 +1,6 @@
 # Ops refocus: cut plan and preparation for day-2 features
 
-Status: Steps 0–6a and 6c done on branch `ops-refocus` (2026-12-10); 6b and 7–10 open.
+Status: Steps 0–6a, 6c, and 7 done on branch `ops-refocus` (2026-12-10); 6b and 8–10 open.
 
 ## Progress
 
@@ -16,7 +16,8 @@ Status: Steps 0–6a and 6c done on branch `ops-refocus` (2026-12-10); 6b and 7�
 | 6a Repositories in config | Done | `repositories` section in the config file, `MOC_ENV_CONFIG` override; no hard-coded repository names in code |
 | 6b Git-clone backend | Open | Schedule around PR #61 |
 | 6c Central environments repository | Done | Optional `repositories.environments` (e.g. `CCI-MOC/environments`); `<repo>/<hub>/` holds that hub's oac-apps-layout config. `environments_overlay.py` wraps the client: migrated hubs' hub-keyed paths are read there, `list` adds its hubs, checks point at it. Off until configured |
-| 7–10 Live layer prep | Open | |
+| 7 Live source abstraction | Done | `live_source.py`: `LiveSource`, `OcLiveSource`, `SnapshotLiveSource`; `open_live()` checks identity first; `verify-live --context`/`--snapshot`; kinds declared per check (`verify_live.required_kinds()`); no longer captured unless a chart declares them: `namespaces`, `dnses`, `baselineadminnetworkpolicies`, `clusterrolebindings`, `subscriptions` |
+| 8–10 Live layer prep | Open | |
 
 Result so far: 27k → 17.7k source lines, 25.7k → 18.9k test lines,
 22 → 7 commands, 1000 → 751 tests, all green.

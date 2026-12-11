@@ -9,6 +9,7 @@ from pathlib import Path
 
 from moc_env import feature_charts
 from moc_env.charts import collect_chart_inventory
+from moc_env.live_source import SnapshotLiveSource
 from moc_env.repositories import OAC_APPS_REPOSITORY
 from moc_env.verify_live import LocalRepositories, verify_live
 
@@ -180,7 +181,7 @@ class WorkloadComplianceGateTest(unittest.TestCase):
             "timestamp": "2026-11-01T00:00:00Z",
             "resources": resources,
         }))
-        result = verify_live(self.client, "alpha", "alpha-workload0", snapshot)
+        result = verify_live(self.client, "alpha", "alpha-workload0", SnapshotLiveSource(snapshot))
         self.assertEqual(
             [row["name"] for row in result["sections"]["Charts"]],
             ["cert-manager"],

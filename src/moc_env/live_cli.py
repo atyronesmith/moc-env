@@ -11,13 +11,14 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
-from .capture_live import LOGIN_MESSAGE, CaptureError, capture_live
+from .capture_live import capture_live, open_live
 from .charts import ChartInventoryError
 from .checks import list_environments
 from .cli_support import (add_credential_arguments, add_format_argument, add_output,
                         resolve_output_format, resolve_workload_argument, write_output)
 from .completion import mark_environment_argument, mark_file_argument, mark_workload_argument
 from .github import GitHubError
+from .live_source import LOGIN_MESSAGE, CaptureError, LiveSource, SnapshotLiveSource
 from .verify_live import LocalRepositories, render_live_report, verify_live
 
 
@@ -38,6 +39,7 @@ def _default_capture_output(environment: str, hub: bool, now: datetime | None = 
 def configure_capture(parser: argparse.ArgumentParser) -> None:
     _scope(parser)
     mark_file_argument(parser.add_argument("--out", help="New or empty private snapshot directory (default: snapshots/<environment>-<scope>-<date>-<seconds>)"))
+    parser.add_argument("--context", help="oc context to read (default: oc's current context)")
     parser.add_argument("--as", dest="as_user", help="Explicitly impersonate this user (otherwise never impersonate)")
     mark_file_argument(parser.add_argument("--repository-root", help="Read declared charts from local oac-apps/ and oac-infra/ directories"))
     parser.add_argument("--skip-identity-check", action="store_true",
@@ -51,7 +53,11 @@ def configure_capture(parser: argparse.ArgumentParser) -> None:
 
 def configure_verify(parser: argparse.ArgumentParser) -> None:
     _scope(parser)
-    mark_file_argument(parser.add_argument("--snapshot", required=True, help="Captured snapshot directory"))
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--context", help="Read the cluster live through this oc context (requires oc and a login)")
+    mark_file_argument(source.add_argument("--snapshot", help="Read a captured snapshot directory offline"))
+    parser.add_argument("--skip-identity-check", action="store_true",
+                        help="With --context, deliberately skip matching the cluster API host to its declaration")
     mark_file_argument(parser.add_argument("--repository-root", help="Read local oac-apps/ and oac-infra/ directories without network access"))
     parser.add_argument("--progress", action="store_true",
                         help="Show verification progress on stderr even when it is not a terminal")
@@ -163,8 +169,8 @@ def capture_handler(args: argparse.Namespace, **_context: Any) -> int:
             return 2
         output = Path(args.out).resolve() if args.out else _default_capture_output(args.environment, bool(args.hub)).resolve()
         manifest = capture_live(args.environment, workload, output, args.as_user,
-                                client=client, hub=hub, skip_identity_check=args.skip_identity_check,
-                                progress=reporter)
+                                client=client, hub=hub, context=args.context,
+                                skip_identity_check=args.skip_identity_check, progress=reporter)
     except (OSError, ValueError, CaptureError, GitHubError, ChartInventoryError) as exc:
         reporter.finish()
         message = str(exc)
@@ -185,17 +191,29 @@ def verify_handler(args: argparse.Namespace, **_context: Any) -> int:
     args.format = resolve_output_format(args, default="text", supported=("text", "json", "markdown"))
     reporter = LiveProgressReporter(args.progress, args.verbose)
     try:
+        if args.context is None and args.skip_identity_check:
+            raise ValueError("--skip-identity-check requires --context")
+        if args.context is not None and shutil.which("oc") is None:
+            raise CaptureError(LOGIN_MESSAGE)
         client = LocalRepositories(Path(args.repository_root)) if args.repository_root else _new_github_client(args, _resolve_github_token(args))
         reporter({"event": "workload", "message": f"Resolving {'hub' if args.hub else 'workload clusters'} for {args.environment}"})
         workload = None if args.hub else _declared_workload(client, args.environment, args.workload)
         hub = _declared_hub(client, args.environment) if args.hub else None
         if (args.hub and hub is None) or (not args.hub and workload is None):
             return 2
-        report = verify_live(client, args.environment, workload, Path(args.snapshot),
-                             hub=hub, progress=reporter)
+        if args.context is not None:
+            source: LiveSource = open_live(args.environment, workload, hub=hub, context=args.context, client=client,
+                                        skip_identity_check=args.skip_identity_check, progress=reporter)
+            reporter({"event": "identity", "verified": source.manifest["identity_verified"],
+                    "reason": source.manifest.get("identity_reason")})
+        else:
+            reporter({"event": "manifest", "message": "Reading snapshot manifest"})
+            source = SnapshotLiveSource(Path(args.snapshot))
+        report = verify_live(client, args.environment, workload, source, hub=hub, progress=reporter)
     except (OSError, ValueError, GitHubError, ChartInventoryError) as exc:
         reporter.finish()
-        print(f"moc-env: {exc}", file=sys.stderr)
+        message = str(exc)
+        print(message if message.startswith("moc-env:") else f"moc-env: {message}", file=sys.stderr)
         return 2
     result = write_output(
         args,

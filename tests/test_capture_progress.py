@@ -80,7 +80,7 @@ class CaptureProgressTest(unittest.TestCase):
         with (
             patch("shutil.which", return_value="/synthetic/oc"),
             patch("subprocess.run", side_effect=self.oc),
-            patch("moc_env.capture_live.monotonic", side_effect=lambda: self.seconds),
+            patch("moc_env.live_source.monotonic", side_effect=lambda: self.seconds),
             patch("moc_env.live_cli.monotonic", side_effect=lambda: self.seconds),
         ):
             yield
@@ -157,7 +157,7 @@ class CaptureProgressTest(unittest.TestCase):
         self.assertEqual((code, stderr), (0, ""))
         self.assertEqual(
             stdout,
-            f"Snapshot: {self.output.resolve()} · 20 kinds · 1 forbidden · 49s\n"
+            f"Snapshot: {self.output.resolve()} · 19 kinds · 1 forbidden · 49s\n"
             f"Next: moc-env verify-live test-env --workload test-env-workload0 --snapshot {self.output.resolve()}\n",
         )
 
@@ -181,7 +181,7 @@ class CaptureProgressTest(unittest.TestCase):
         self.assertEqual(lines[-1], "▶ Cluster identity: verified")
         self.assertEqual(
             stdout,
-            f"Snapshot: {self.output.resolve()} · 20 kinds · 1 forbidden · 49s\n"
+            f"Snapshot: {self.output.resolve()} · 19 kinds · 1 forbidden · 49s\n"
             f"Next: moc-env verify-live test-env --workload test-env-workload0 --snapshot {self.output.resolve()}\n",
         )
 

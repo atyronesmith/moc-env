@@ -30,7 +30,7 @@ dependencies match CI.
 | `diff` | Compare two environments' repository structure | GitHub repositories | User cache; optional `--output` |
 | `charts` | Show chart composition or per-cluster value overrides | `oac-apps`, optionally local/cached | User cache; optional `--output` |
 | `capture-live` | Capture a read-only cluster snapshot with `oc` | Live cluster, declarations | New snapshot directory; never the repository |
-| `verify-live` | Compare declarations with an offline snapshot | Snapshot, declarations | Optional `--output` |
+| `verify-live` | Compare declarations with a live cluster (`--context`) or an offline snapshot (`--snapshot`) | Live cluster or snapshot, declarations | Optional `--output` |
 | `completion` | Print a Bash or Zsh completion script | None | stdout only |
 
 ## Common options
@@ -174,7 +174,7 @@ or output failure.
 
 ## Live cluster verification
 
-### `moc-env capture-live ENVIRONMENT (--workload WORKLOAD | --hub) [--out DIR]`
+### `moc-env capture-live ENVIRONMENT (--workload WORKLOAD | --hub) [--out DIR] [--context NAME]`
 
 ```sh
 moc-env capture-live bu-ist-demo --workload workload0 \
@@ -182,9 +182,10 @@ moc-env capture-live bu-ist-demo --workload workload0 \
 moc-env capture-live bu-ist-demo --hub \
   --out /private/tmp/bu-ist-demo-hub-snapshot
 moc-env capture-live bu-ist-demo --hub
+moc-env capture-live bu-ist-demo --hub --context synthetic-hub
 ```
 
-The only command that reads a live cluster. It uses the existing `oc` session
+Reads a live cluster (as does `verify-live --context`). It uses the existing `oc` session
 and runs `oc get ... -o json` without changing kubeconfig or credentials. It
 captures only the resource kinds referenced by selected charts plus required
 kinds, reduces objects before writing, and refuses a non-empty output directory.
@@ -192,7 +193,8 @@ Without `--out`, writes under `./snapshots/` using
 `<environment>-<hub|workload>-YYYY-MM-DD-<seconds-since-local-midnight>`.
 
 Use `--repository-root ../MOC` to read declarations from local clones, or omit
-it to use GitHub. `--skip-identity-check` records an explicit unverified
+it to use GitHub. `--context NAME` passes `--context NAME` to `oc` (default: `oc`'s
+current context); it never accepts tokens. `--skip-identity-check` records an explicit unverified
 identity instead of failing the API-host comparison. `--as USER` adds an
 impersonation flag only when requested. `--progress` and `--verbose` control
 stderr progress.
@@ -205,17 +207,31 @@ Writes a new snapshot directory with mode `0700`; never writes the repository.
 Exit `0` when the snapshot is written, `2` for missing `oc`, login failure,
 unknown workload, identity failure, or unwritable output.
 
-### `moc-env verify-live ENVIRONMENT (--workload WORKLOAD | --hub) --snapshot DIR`
+### `moc-env verify-live ENVIRONMENT (--workload WORKLOAD | --hub) (--context NAME | --snapshot DIR)`
 
 ```sh
 moc-env verify-live bu-ist-demo --workload workload0 \
   --snapshot /private/tmp/bu-ist-demo-workload0-snapshot
 moc-env verify-live bu-ist-demo --hub \
   --snapshot /private/tmp/bu-ist-demo-hub-snapshot
+moc-env verify-live bu-ist-demo --hub --context synthetic-hub
 ```
 
-Compares an offline snapshot with declarations. It never invokes `oc` and never
-contacts a cluster. Declarations come from GitHub by default, from the response
+Compares declarations with exactly one evidence source:
+
+- `--snapshot DIR` reads a captured snapshot offline; it never invokes `oc` and
+  never contacts a cluster. Snapshots written before `--context` existed load
+  unchanged.
+- `--context NAME` reads the cluster live with read-only `oc --context NAME get`.
+  It requires `oc` on `PATH` and a login (otherwise exit `2` with the login
+  message), checks the API host against the declaration before any other read,
+  and supports `--skip-identity-check`. Each kind is fetched once, lazily; nothing
+  is written.
+
+The report prints `live <context> · <timestamp>` or `snapshot <timestamp>` in its
+title, and ends with `Live evidence only;` or `Snapshot evidence only;`. The JSON
+`snapshot` key carries the manifest for both (`source` is `live` or `snapshot`).
+Declarations come from GitHub by default, from the response
 cache with `--offline`, or from local `oac-apps/` and `oac-infra/` directories
 with `--repository-root`.
 

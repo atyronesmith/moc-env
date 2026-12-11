@@ -16,10 +16,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from moc_env import cli
-from moc_env.capture_live import (LOGIN_MESSAGE, CaptureError, REQUIRED,
-                                  capture_live, native_resources)
+from moc_env.capture_live import IDENTITY_KINDS, capture_live
 from moc_env.live_cli import _default_capture_output
-from moc_env.verify_live import (LocalRepositories, Snapshot, _quantity, render_live_report,
+from moc_env.live_source import LOGIN_MESSAGE, CaptureError, SnapshotLiveSource, native_resources
+from moc_env.verify_live import (LocalRepositories, _quantity, render_live_report, required_kinds,
                                  _chart_visibility, chart_templates, verify_live, APPS)
 
 from test_inventory_inheritance import AuroraInventoryClient
@@ -48,10 +48,9 @@ def aurora_hub_report(document, nodes):
         clusters=[SimpleNamespace(kind="hub", name=AURORA_HUB, error="", rows=[], value_file_paths={})],
         sha="1" * 40,
     )
-    with (patch("moc_env.verify_live.Snapshot", return_value=snapshot),
-          patch("moc_env.verify_live.collect_chart_inventory", return_value=charts)):
+    with patch("moc_env.verify_live.collect_chart_inventory", return_value=charts):
         return verify_live(AuroraInventoryClient(document), "aurora-lab", None,
-                           Path("aurora-snapshot"), hub=AURORA_HUB)
+                        snapshot, hub=AURORA_HUB)
 
 
 class VerifyLiveTest(unittest.TestCase):
@@ -66,7 +65,8 @@ class VerifyLiveTest(unittest.TestCase):
         # No subprocess (including oc/gh/git) or HTTP is needed with local repos.
         with (patch("subprocess.run", side_effect=AssertionError("subprocess forbidden")),
               patch("urllib.request.urlopen", side_effect=AssertionError("HTTP forbidden"))):
-            return verify_live(self.client, "test-env", "test-env-" + workload, snapshot or self.snapshot)
+            return verify_live(self.client, "test-env", "test-env-" + workload,
+                            SnapshotLiveSource(snapshot or self.snapshot))
 
     def row(self, section, name, report=None):
         return next(row for row in (report or self.report())["sections"][section] if row["name"] == name)
@@ -144,7 +144,7 @@ class VerifyLiveTest(unittest.TestCase):
         self.assertIn("dnses.operator.openshift.io: Forbidden", row["detail"])
 
     def test_forbidden_only_visibility_is_distinguished_from_other_gaps(self):
-        snapshot = Snapshot(self.snapshot)
+        snapshot = SnapshotLiveSource(self.snapshot)
         tree = self.client.get_tree(APPS)
         detail, only_forbidden = _chart_visibility(
             snapshot, chart_templates(self.client, tree, "dns-operator-config"))
@@ -199,7 +199,7 @@ class VerifyLiveTest(unittest.TestCase):
 
     def test_null_list_metadata_is_not_a_crash(self) -> None:
         self.change_resource("pods", lambda data: data.update(metadata=None))
-        items, error = Snapshot(self.snapshot).read("pods")
+        items, error = SnapshotLiveSource(self.snapshot).read("pods")
         self.assertEqual(error, "")
         self.assertEqual(len(items), 2)
 
@@ -210,14 +210,14 @@ class VerifyLiveTest(unittest.TestCase):
         self.assertEqual(self.row("Charts", "jobset-operator", report)["verdict"], "unverifiable")
 
     def test_real_tracking_format_and_copied_annotations(self):
-        snapshot = Snapshot(self.snapshot)
+        snapshot = SnapshotLiveSource(self.snapshot)
         expected = "BaselineAdminNetworkPolicy:/default"
         self.assertEqual(snapshot.tracked("test-env-workload0-restrict-tenant-networks"), [expected])
         self.assertEqual(snapshot.tracked("test-env-workload0-restrict"), [])
         self.assertTrue(snapshot.tracked("test-env-workload0-user-projects"))
         self.change_resource("baselineadminnetworkpolicies.policy.networking.k8s.io",
             lambda data: data["items"][0]["metadata"].update(name="copied-child"))
-        self.assertEqual(Snapshot(self.snapshot).tracked("test-env-workload0-restrict-tenant-networks"), [])
+        self.assertEqual(SnapshotLiveSource(self.snapshot).tracked("test-env-workload0-restrict-tenant-networks"), [])
 
     def test_snapshot_paths_cannot_escape_directory(self):
         self.change_manifest(lambda data: data["resources"]["nodes"].update(file="../outside.json"))
@@ -370,6 +370,8 @@ class CaptureLiveTest(unittest.TestCase):
         self.addCleanup(self.environment.stop)
 
     def oc(self, command, **kwargs):
+        if command[1] == "--context":
+            command = [command[0], *command[3:]]
         self.assertEqual(command[:2], ["oc", "get"])
         self.assertEqual(command[command.index("-o") + 1], "json")
         self.assertNotIn("env", kwargs)
@@ -409,15 +411,15 @@ class CaptureLiveTest(unittest.TestCase):
             data = {"items": []}
         return subprocess.CompletedProcess(command, 0, json.dumps(data), "")
 
-    def capture(self, **kwargs):
+    def capture(self, output=None, **kwargs):
         with patch("shutil.which", return_value="/fixture/oc"), patch("subprocess.run", side_effect=self.oc) as run:
-            manifest = capture_live("test-env", "test-env-workload0", self.output,
+            manifest = capture_live("test-env", "test-env-workload0", output or self.output,
                                     client=LocalRepositories(REPOS), **kwargs)
         return manifest, run.call_args_list
 
     def test_only_read_only_get_json_commands_and_all_required_kinds(self):
         manifest, calls = self.capture()
-        self.assertTrue(set(REQUIRED) <= set(manifest["resources"]))
+        self.assertTrue({*IDENTITY_KINDS, *required_kinds()} <= set(manifest["resources"]))
         self.assertEqual(manifest["api_url"], "https://api-internal-test-env-workload0.internal.synthetic.invalid:6443")
         self.assertEqual(manifest["user"], "fixture-reader")
         self.assertTrue(manifest["timestamp"])
@@ -441,6 +443,14 @@ class CaptureLiveTest(unittest.TestCase):
         manifest, _ = self.capture(as_user="requested-user")
         self.assertEqual(manifest["impersonated_user"], "requested-user")
         self.assertTrue(all(cmd[cmd.index("--as") + 1] == "requested-user" for cmd in manifest["commands"]))
+
+    def test_capture_records_source_and_context(self):
+        manifest, _ = self.capture(context="synthetic-ctx")
+        self.assertEqual((manifest["source"], manifest["context"]), ("snapshot", "synthetic-ctx"))
+        self.assertTrue(all(cmd[1:4] == ["--context", "synthetic-ctx", "get"] for cmd in manifest["commands"]))
+        self.assertEqual(SnapshotLiveSource(self.output).manifest["context"], "synthetic-ctx")
+        manifest, _ = self.capture(output=self.directory / "default-context")
+        self.assertIsNone(manifest["context"])
 
     def test_missing_oc_cli_one_line_login_message(self):
         stderr = io.StringIO()
@@ -549,9 +559,12 @@ class CaptureLiveTest(unittest.TestCase):
     def test_only_declared_or_required_kinds_are_requested_never_secrets(self):
         manifest, _ = self.capture()
         fetched = {command[2] for command in manifest["commands"]}
-        self.assertEqual(fetched, set(REQUIRED) | {
+        self.assertEqual(fetched, {*IDENTITY_KINDS, *required_kinds()} | {
             "users.user.openshift.io", "jobsetoperators.operator.openshift.io",
-            "kueues.kueue.openshift.io", "operatorgroups.operators.coreos.com", "widgets.fixture.example"})
+            "kueues.kueue.openshift.io", "operatorgroups.operators.coreos.com", "widgets.fixture.example",
+            # Kinds the fixture charts declare, no longer captured unconditionally.
+            "namespaces", "dnses.operator.openshift.io", "subscriptions.operators.coreos.com",
+            "baselineadminnetworkpolicies.policy.networking.k8s.io"})
         self.assertTrue(fetched.isdisjoint({"secrets", "events", "endpoints", "replicasets.apps", "replicationcontrollers", "unrelateds.fixture.example"}))
 
 
