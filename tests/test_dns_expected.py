@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from typing import Any
 
 import yaml
 
 from moc_env.diff_observed import Delegation
-from moc_env.dns_expected import (DnsInputs, delegation_expectations, ZoneFile, attach_zone, build_expectations, canonical_ips,
+from moc_env.dns_expected import (DnsInputs, delegation_expectations, ZoneFile, attach_delegated_zone, attach_zone, build_expectations, canonical_ips,
                                   hosted_expectations, hub_expectations, read_dns_inputs)
 from moc_env.github import GitHubError
 from moc_env.repositories import MOC_DNS_REPOSITORY, OAC_APPS_REPOSITORY, OAC_INFRA_REPOSITORY
@@ -205,6 +206,18 @@ class ZoneTest(unittest.TestCase):
             "zonefiles/hub.example.test.zone", (("api.hub.example.test", "A", "192.0.2.77"),))}
         item = attach_zone(hub_expectations(inputs()).expectations[0], longer)
         self.assertEqual((item.zone, item.zone_expected), ("hub.example.test", ("192.0.2.77",)))
+
+    def test_attach_delegated_zone(self) -> None:
+        base = hub_expectations(inputs()).expectations[0]
+        wildcard = replace(base, name="*.apps.wl0.hcp.example.test", wildcard=True)
+        item = attach_delegated_zone(wildcard, ["example.test", "hcp.example.test"])
+        self.assertEqual((item.zone, item.zone_expected, item.zone_origin, item.zone_path),
+                         ("hcp.example.test", base.expected, "delegated", None))
+        self.assertIs(attach_delegated_zone(base, ["other.test"]), base)
+        no_address = replace(base, expected=())
+        self.assertIs(attach_delegated_zone(no_address, ["example.test"]), no_address)
+        zoned = attach_zone(base, self.ZONES)
+        self.assertIs(attach_delegated_zone(zoned, ["hub.example.test"]), zoned)
 
     def test_scopes_and_order(self) -> None:
         both = build_expectations(inputs())

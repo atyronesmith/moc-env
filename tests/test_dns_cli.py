@@ -87,7 +87,8 @@ def good_dig():
              ("example.test", "NS", None): answer("NOERROR", [("example.test", "NS", s) for s in NS], False)}
     for server in NS:
         for name, address in (("api.hub.example.test", "192.0.2.10"), ("api-int.hub.example.test", "192.0.2.10"),
-                              (f"{PROBE}.apps.hub.example.test", "192.0.2.11")):
+                              (f"{PROBE}.apps.hub.example.test", "192.0.2.11"),
+                              ("api-external-ex-wl0.hcp.example.test", "203.0.113.5")):
             table[(name, "A", server)] = answer("NOERROR", a_records(name, address), True)
     return VersionedDig(table)
 
@@ -145,6 +146,30 @@ class DnsCheckCommandTest(unittest.TestCase):
         self.assertIn("api-external-ex-wl0.hcp.example.test", out)
         self.assertIn("*.apps.hub.example.test", out)
         self.assertNotIn("not main", out)
+
+    def test_details_lists_zones_servers_and_delegations(self):
+        code, plain, _ = self.run_cli("ex", "--view", "internal")
+        self.assertEqual(code, 0, plain)
+        self.assertNotIn("Zones", plain)
+        code, out, _ = self.run_cli("ex", "--view", "internal", "--details")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  example.test (moc-dns zonefile)", out)
+        self.assertIn("  hcp.example.test (delegated zone)", out)
+        self.assertIn("    Name servers: ns1.example.test, ns2.example.test", out)
+        self.assertIn("*.apps.hub.example.test", out.split("Zones")[1])
+        self.assertNotIn(PROBE, out)
+        self.assertRegex(out, r"api-external-ex-wl0\.hcp\.example\.test\s+203\.0\.113\.5\s+2/2\s+matches")
+        self.assertIn("Delegations\n  hcp.example.test: matches", out)
+        self.assertIn("    Live:     ns1.example.test, ns2.example.test", out)
+
+    def test_details_notes_disagreeing_servers(self):
+        dig = good_dig()
+        dig.table[("api-external-ex-wl0.hcp.example.test", "A", "ns2.example.test")] = answer(
+            "NOERROR", a_records("api-external-ex-wl0.hcp.example.test", "203.0.113.9"), True)
+        code, out, _ = self.run_cli("ex", "--view", "internal", "--details", dig=dig)
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"api-external-ex-wl0\.hcp\.example\.test\s+203\.0\.113\.5\s+1/2\s+value_mismatch")
+        self.assertIn("    api-external-ex-wl0.hcp.example.test: ns2.example.test answers 203.0.113.9", out)
 
     def test_table_never_wraps_names(self):
         name = "api-internal-a-very-long-cluster-name.hcp-int.example.test"

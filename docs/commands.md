@@ -222,17 +222,19 @@ Exit `0` when every mapped cluster is reachable with identity other than
 `mismatch` (unmapped clusters alone do not fail), `1` otherwise, `2` for an
 invalid targets file, unknown environment or repository failure.
 
-### `moc-env dns-check ENVIRONMENT [--hub | --workload [NAME]] [--view auto|internal|external] [--ref REPO=REF] [--dns-timeout SECONDS] [--format text|json]`
+### `moc-env dns-check ENVIRONMENT [--hub | --workload [NAME]] [--view auto|internal|external] [--ref REPO=REF] [--dns-timeout SECONDS] [--details] [--format text|json]`
 
 ```sh
 moc-env dns-check oac-prod
+moc-env dns-check oac-prod --details
 moc-env dns-check oac-prod --workload workload0 --view internal
 moc-env dns-check oac-prod --ref moc-dns=pull/42/head --format json
 ```
 
 Checks, from this machine, that the DNS names an environment declares resolve
 to the declared addresses, and that the authoritative servers publish what the
-moc-dns zonefiles say. It needs `dig` on `PATH` (exit `2` with an install hint
+moc-dns zonefiles say (or, for hosted-cluster names, what the hosted-cluster
+values declare, in the delegated zone). It needs `dig` on `PATH` (exit `2` with an install hint
 otherwise, before any query). Names come from the hub-image variables
 (`api`, `api-int`, `*.apps`), the hosted-cluster values (API internal/external,
 the apps wildcard, `dns.records`) and the declared hosted-zone delegations.
@@ -246,6 +248,9 @@ macOS note.
   output then says the declarations are not from `main`.
 - `--dns-timeout` (default 3 seconds) applies per DNS query; `--timeout` is the
   GitHub request timeout.
+- `--details` adds a "Zones" section (each zone's name servers, how many agree
+  per name, what a disagreeing server answered) and a "Delegations" section
+  (declared vs live NS) to text output. JSON always includes them.
 - Formats: text and JSON. JSON is the `moc-env/v1` envelope plus a `dns` object
   (`view`, `canary`, `refs`, `dig`, `results`).
 

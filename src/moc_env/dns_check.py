@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
-from .dns_expected import DelegationExpectation, Expectation
+from .dns_expected import DelegationExpectation, Expectation, attach_delegated_zone
 from .dns_resolver import Dig, DigAnswer, Lookup, Resolver
 from .findings import Finding
 from .repositories import MOC_DNS_REPOSITORY
@@ -117,8 +117,10 @@ class ServerResult:
 
 def classify_authoritative(expectation: Expectation, answers: dict[str, list[DigAnswer]]) -> tuple[
         str, str, str, str | None, list[ServerResult]]:
-    """Compare every name server's authoritative answer with the zonefile."""
+    """Compare every name server's authoritative answer with the zonefile or, in a delegated zone, the declaration."""
     wanted = set(expectation.zone_expected)
+    zonefile = expectation.zone_origin == "zonefile"
+    label = "the zonefile" if zonefile else "the declaration"
     results: list[ServerResult] = []
     for server, parts in sorted(answers.items()):
         addresses = tuple(sorted({data for answer in parts for owner, kind, data in answer.records
@@ -144,17 +146,19 @@ def classify_authoritative(expectation: Expectation, answers: dict[str, list[Dig
     if differing:
         state = "missing" if all(item.state == "nxdomain" for item in differing) else "value_mismatch"
         names = "; ".join(f"{item.server} {item.detail}" for item in differing)
-        return (state, "blocking",
-                f"{name}: the zonefile declares {declared} but {names} "
-                "(zonefile change not published, or a name server is stale)",
-                f"Check that the {expectation.zone} zonefile change was published to {', '.join(item.server for item in differing)}",
-                results)
+        servers = ", ".join(item.server for item in differing)
+        cause = ("zonefile change not published, or a name server is stale" if zonefile
+                 else "record not published to the delegated zone, or a name server is stale")
+        action = (f"Check that the {expectation.zone} zonefile change was published to {servers}" if zonefile
+                  else f"Check the publisher of {name} (the hosted cluster's DNS records) and the {expectation.zone} "
+                       f"zone on {servers}")
+        return (state, "blocking", f"{name}: {label} gives {declared} but {names} ({cause})", action, results)
     if matching and not unavailable:
-        return "matches", "info", f"{name}: every name server answers {declared}, as the zonefile declares", None, results
+        return "matches", "info", f"{name}: every name server answers {declared}, as {label} gives", None, results
     if matching:
         names = ", ".join(item.server for item in unavailable)
         return ("partial", "advisory",
-                f"{name}: {len(matching)} of {len(results)} name servers match the zonefile; {names} could not be compared", None, results)
+                f"{name}: {len(matching)} of {len(results)} name servers match {label}; {names} could not be compared", None, results)
     unreachable = any(item.rcode in ("TIMEOUT", "ERROR") for item in unavailable)
     names = ", ".join(f"{item.server} ({item.detail})" for item in unavailable)
     return ("unreachable" if unreachable else "unknown", "advisory",
@@ -203,10 +207,13 @@ def run_dns_check(expectations: Sequence[Expectation], delegations: Sequence[Del
     detection = detect_view(requested_view, canary_name(expectations, canary), system)
     view = detection.view
     probe = f"moc-env-probe-{(probe_token or DEFAULT_PROBE)()}"
+    delegated_zones = [item.zone for item in delegations]
+    expectations = [attach_delegated_zone(item, delegated_zones) for item in expectations]
     zones = sorted({item.zone for item in expectations if item.zone})
+    ns_zones = sorted({*zones, *delegated_zones})
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        ns_answers = dict(zip(zones, pool.map(lambda zone: dig.query(zone, "NS", None), zones)))
+        ns_answers = dict(zip(ns_zones, pool.map(lambda zone: dig.query(zone, "NS", None), ns_zones)))
         servers = {zone: _servers(answer) for zone, answer in ns_answers.items()}
 
         def authoritative(expectation: Expectation) -> dict[str, list[DigAnswer]]:
@@ -233,7 +240,8 @@ def run_dns_check(expectations: Sequence[Expectation], delegations: Sequence[Del
             auth: Finding | None = None
             auth_addresses: tuple[str, ...] | None = None
             if expectation.zone:
-                source = {"repository": MOC_DNS_REPOSITORY, "path": expectation.zone_path or "", "field": expectation.name}
+                source = ({"repository": MOC_DNS_REPOSITORY, "path": expectation.zone_path or "", "field": expectation.name}
+                          if expectation.zone_origin == "zonefile" else expectation.source)
                 if servers[expectation.zone]:
                     answers = authoritative(expectation)
                     a_state, a_severity, a_reason, a_action, results = classify_authoritative(expectation, answers)
@@ -244,7 +252,7 @@ def run_dns_check(expectations: Sequence[Expectation], delegations: Sequence[Del
                         scope=expectation.scope, cluster=expectation.cluster, state=a_state, severity=a_severity,
                         reason=a_reason, next_action=a_action, source=source,
                         evidence={"expected": list(expectation.zone_expected), "queried": query, "view": view,
-                                  "zone": expectation.zone,
+                                  "zone": expectation.zone, "zone_origin": expectation.zone_origin,
                                   "servers": [{"server": item.server, "state": item.state, "rcode": item.rcode,
                                                "addresses": list(item.addresses), "detail": item.detail}
                                               for item in results]})
@@ -259,7 +267,7 @@ def run_dns_check(expectations: Sequence[Expectation], delegations: Sequence[Del
         outcomes = list(pool.map(one, expectations))
 
         def delegated(expectation: DelegationExpectation) -> Finding:
-            answer = dig.query(expectation.zone, "NS", None)
+            answer = ns_answers[expectation.zone]
             state, severity, reason, action, live = classify_delegation(expectation, answer, view)
             return Finding(id=f"dns.{expectation.zone}.delegation", check=DELEGATION, scope="environment",
                            cluster=None, state=state, severity=severity, reason=reason, next_action=action,
@@ -270,11 +278,13 @@ def run_dns_check(expectations: Sequence[Expectation], delegations: Sequence[Del
         delegation_findings = list(pool.map(delegated, delegations))
 
     findings = [detection.finding]
+    zonefile_zones = {item.zone for item in expectations if item.zone_origin == "zonefile"}
     for zone in zones:
         if not servers[zone]:
             findings.append(Finding(
                 id=f"dns.{zone}.ns", check=AUTHORITATIVE, scope="environment", cluster=None, state="unknown",
-                severity="advisory", source={"repository": MOC_DNS_REPOSITORY, "field": f"NS {zone}"},
+                severity="advisory",
+                source={"repository": MOC_DNS_REPOSITORY, "field": f"NS {zone}"} if zone in zonefile_zones else None,
                 reason=f"no name servers found for zone {zone} ({ns_answers[zone].rcode}); "
                        "authoritative answers were not compared"))
     rows = []

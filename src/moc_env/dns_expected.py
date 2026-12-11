@@ -6,6 +6,7 @@ builders with observations it already holds.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from ipaddress import ip_address
 from typing import Any
@@ -40,6 +41,7 @@ class Expectation:
     source: dict[str, str]
     zone_path: str | None = None
     zone_expected: tuple[str, ...] = ()
+    zone_origin: str = "zonefile"   # "zonefile": moc-dns declares it; "delegated": compare `expected` in a delegated zone
 
     @property
     def suffix(self) -> str:
@@ -285,6 +287,18 @@ def attach_zone(expectation: Expectation, zones: dict[str, ZoneFile]) -> Expecta
     if not declared:
         return expectation
     return replace(expectation, zone=zone, zone_path=zones[zone].path, zone_expected=tuple(sorted(declared)))
+
+
+def attach_delegated_zone(expectation: Expectation, zones: Sequence[str]) -> Expectation:
+    """For a name no zonefile declares, compare its declared addresses in the delegated zone that holds it."""
+    if expectation.zone or not expectation.expected:
+        return expectation
+    name = expectation.suffix
+    candidates = [zone for zone in zones if name == zone or name.endswith("." + zone)]
+    if not candidates:
+        return expectation
+    return replace(expectation, zone=max(candidates, key=len), zone_expected=expectation.expected,
+                   zone_origin="delegated")
 
 
 def build_expectations(inputs: DnsInputs, scopes: tuple[str, ...] = ("hub", "workload")) -> ExpectationSet:

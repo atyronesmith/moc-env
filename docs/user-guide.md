@@ -286,9 +286,18 @@ Three kinds of finding, each with the declaration it came from:
   every name server of the zone is asked directly (no recursion) and must answer
   authoritatively with the zonefile's addresses. A server that differs or
   returns NXDOMAIN is blocking ("zonefile change not published?" or a stale
-  server), even when this machine cannot see the name.
+  server), even when this machine cannot see the name. Hosted-cluster names,
+  which no zonefile declares, are compared the same way in the delegated zone
+  that holds them (for example `hcp.<domain>`), against the addresses in the
+  hosted-cluster values. This catches a record that was never published or
+  updated there.
 - **Delegation** (`dns.<zone>.delegation`): the live NS set of each delegated
   hosted-cluster domain equals the declared one.
+
+Text output shows one row per name and collapses passing findings. Add
+`--details` to list each zone with its name servers, how many agree for each
+name (and what any disagreeing server answered), and the declared vs live NS for
+each delegation. JSON output always includes all of it.
 
 **Views.** Some names (`api-int`, the internal hosted-cluster API) exist only
 inside the VPN. With `--view auto`, a canary lookup (the hub's `api-int` name)

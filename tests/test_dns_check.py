@@ -306,6 +306,33 @@ class RunTest(unittest.TestCase):
         self.assertEqual(result.rows[0]["resolve"], "matches")
         self.assertEqual(result.rows[0]["authoritative_state"], "missing")
 
+    def test_hosted_names_are_compared_in_the_delegated_zone(self) -> None:
+        delegation = DelegationExpectation("hcp.example.test", tuple(NS), {"repository": "org/dns", "path": "p", "field": "f"})
+        name = "api-external-wl0.hcp.example.test"
+        item = expectation(name=name, expected=("203.0.113.5",), cluster="wl0", scope="workload")
+        dig = FakeDig({
+            ("hcp.example.test", "NS", None): answer("NOERROR", [("hcp.example.test", "NS", s) for s in NS], False),
+            (name, "A", "ns1.example.test"): answer("NOERROR", a_records(name, "203.0.113.5"), True),
+            (name, "A", "ns2.example.test"): answer("NOERROR", a_records(name, "203.0.113.9"), True)})
+        result = self.run_check([item], FakeSystem({name: ok("203.0.113.5")}), dig, [delegation], requested_view="internal")
+        auth = next(f for f in result.findings if f.id.endswith(".authoritative"))
+        self.assertEqual((auth.state, auth.severity), ("value_mismatch", "blocking"))
+        self.assertEqual(auth.source, SOURCE)
+        self.assertEqual((auth.evidence["zone"], auth.evidence["zone_origin"]), ("hcp.example.test", "delegated"))
+        self.assertIn("the declaration gives 203.0.113.5", auth.reason)
+        self.assertNotIn("zonefile", auth.reason)
+        # the delegation and the authoritative comparison share one NS lookup
+        self.assertEqual([q for q in dig.queries if q[1] == "NS"], [("hcp.example.test", "NS", None, True)])
+        self.assertEqual(result.findings[-1].state, "matches")
+
+    def test_names_outside_delegated_zones_or_without_addresses_are_not_compared(self) -> None:
+        delegation = DelegationExpectation("hcp.example.test", tuple(NS), {"repository": "org/dns", "path": "p", "field": "f"})
+        items = [expectation(name="api.other.example.test", role="a"),
+                 expectation(name="s3.wl0.hcp.example.test", expected=(), role="b")]
+        system = FakeSystem({item.name: ok("192.0.2.10") for item in items})
+        result = self.run_check(items, system, FakeDig(), [delegation], requested_view="internal")
+        self.assertFalse([f for f in result.findings if f.id.endswith(".authoritative")])
+
     def test_unresolved_row_columns(self) -> None:
         result = self.run_check(hub_items()[:1], FakeSystem(), FakeDig(), requested_view="internal")
         row = result.rows[0]

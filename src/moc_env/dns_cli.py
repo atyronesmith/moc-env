@@ -12,7 +12,7 @@ from .cli_support import (ALL_WORKLOADS, add_credential_arguments, add_fail_on_a
                           add_output, parse_repository_refs, print_unknown_environment, resolve_output_format,
                           resolve_workload_argument, write_output)
 from .completion import mark_environment_argument, mark_workload_argument
-from .dns_check import DnsCheckResult, ViewDetection, canary_name, run_dns_check
+from .dns_check import AUTHORITATIVE, DELEGATION, DnsCheckResult, ViewDetection, canary_name, run_dns_check
 from .dns_expected import build_expectations, delegation_expectations, read_dns_inputs
 from .dns_resolver import DIG_MISSING, DigResolver, SystemResolver, find_dig
 from .findings import Finding, envelope, fail_on_exit, now_iso, render_findings
@@ -42,10 +42,52 @@ def configure_dns_check(parser: argparse.ArgumentParser) -> None:
                              "--ref moc-dns=pull/42/head (repeatable)")
     parser.add_argument("--dns-timeout", type=float, default=DEFAULT_DNS_TIMEOUT, metavar="SECONDS",
                         help=f"Timeout per DNS query in seconds (default: {DEFAULT_DNS_TIMEOUT:g})")
+    parser.add_argument("--details", action="store_true",
+                        help="Add zone name servers, per-server answers and delegations to text output "
+                             "(JSON always has them)")
     add_format_argument(parser, ("text", "json"))
     add_fail_on_argument(parser, "blocking")
     add_output(parser, "Write the report to this file instead of stdout", infers_format=True)
     add_credential_arguments(parser)
+
+
+def render_details(findings: tuple[Finding, ...], width: int) -> list[str]:
+    """Zones with their name servers and per-name agreement, then delegations, from the findings' evidence."""
+    zones: dict[str, list[Finding]] = {}
+    for item in findings:
+        if item.check == AUTHORITATIVE and "zone" in item.evidence:
+            zones.setdefault(item.evidence["zone"], []).append(item)
+    missing_ns = [item for item in findings if item.id.endswith(".ns") and item.check == AUTHORITATIVE]
+    lines = ["Zones"]
+    for zone, items in sorted(zones.items()):
+        origin = "moc-dns zonefile" if items[0].evidence.get("zone_origin", "zonefile") == "zonefile" else "delegated zone"
+        servers = sorted({entry["server"] for item in items for entry in item.evidence["servers"]})
+        lines.extend([f"  {zone} ({origin})", f"    Name servers: {', '.join(servers)}"])
+        rows: list[list[str]] = []
+        notes: list[str] = []
+        for item in items:
+            name = item.id.removeprefix(f"dns.{item.cluster}.").removesuffix(".authoritative")
+            entries = item.evidence["servers"]
+            agree = sum(entry["state"] == "match" for entry in entries)
+            rows.append([name, ", ".join(item.evidence["expected"]), f"{agree}/{len(entries)}", item.state])
+            notes.extend(f"    {name}: {entry['server']} {entry['detail']}"
+                         for entry in entries if entry["state"] != "match")
+        append_text_table(lines, ["Name", "Expected", "Servers agreeing", "Result"], rows,
+                          indent=4, max_width=width, wrap=False)
+        if notes:
+            lines.extend([*notes, ""])
+    lines.extend(f"  {item.reason}" for item in missing_ns)
+    if not zones and not missing_ns:
+        lines.append("  No authoritative comparisons were made.")
+    delegations = [item for item in findings if item.check == DELEGATION and "live" in item.evidence]
+    if delegations:
+        lines.extend(["Delegations"] if lines[-1] == "" else ["", "Delegations"])
+        for item in delegations:
+            zone = item.id.removeprefix("dns.").removesuffix(".delegation")
+            lines.extend([f"  {zone}: {item.state}",
+                          f"    Declared: {', '.join(item.evidence['expected']) or '(not literal)'}",
+                          f"    Live:     {', '.join(item.evidence['live']) or '(none)'}"])
+    return [*lines, ""]
 
 
 def describe_view(detection: ViewDetection) -> str:
@@ -70,7 +112,7 @@ def _cell(values: Any, empty: str = "-") -> str:
 
 
 def render_text(environment: str, result: DnsCheckResult, generated_at: str, refs: dict[str, str],
-                width: int) -> str:
+                width: int, details: bool = False) -> str:
     lines = [f"DNS check: {environment} ({describe_view(result.view)})",
              f"Results reflect this machine's resolver at {generated_at}."]
     notes = ref_notes(refs)
@@ -90,6 +132,8 @@ def render_text(environment: str, result: DnsCheckResult, generated_at: str, ref
                           rows, max_width=width, wrap=False)
     if not clusters:
         lines.extend(["No DNS names are declared for this scope.", ""])
+    if details:
+        lines.extend(render_details(result.findings, width))
     lines.append(render_findings([item for item in result.findings if item.id != "dns.view"]).rstrip("\n"))
     return "\n".join(lines).rstrip() + "\n"
 
@@ -166,6 +210,7 @@ def dns_check_handler(args: argparse.Namespace, registry: EnvironmentRegistry | 
         }, sources=sources), indent=2, sort_keys=True) + "\n"
     else:
         rendered = render_text(args.environment, result, generated_at, refs,
-                               REPORT_TEXT_WIDTH if args.output else report_text_width(default=REPORT_TEXT_WIDTH))
+                               REPORT_TEXT_WIDTH if args.output else report_text_width(default=REPORT_TEXT_WIDTH),
+                               details=args.details)
     code = write_output(args, rendered, f"{args.format} DNS report")
     return code or fail_on_exit(findings, args.fail_on)
