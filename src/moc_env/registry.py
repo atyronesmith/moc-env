@@ -33,6 +33,9 @@ CONFIG_ENV = "MOC_ENV_CONFIG"
 REPOSITORY_ROLES = (
     "infra", "apps", "issues", "keycloak", "storage", "aws", "dns", "switches",
 )
+# Optional roles. ``environments`` holds per-hub configuration after the
+# oac-apps split (ops-docs PR #61); absent means every hub reads oac-apps.
+OPTIONAL_REPOSITORY_ROLES = ("environments",)
 _REPOSITORY_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
@@ -48,14 +51,16 @@ def parse_repositories(value: Any) -> dict[str, str]:
 
     if not isinstance(value, dict):
         raise RegistryError("repositories must be a mapping of role to owner/name")
-    unknown = sorted(set(value) - set(REPOSITORY_ROLES))
+    unknown = sorted(set(value) - set(REPOSITORY_ROLES) - set(OPTIONAL_REPOSITORY_ROLES))
     if unknown:
         raise RegistryError(f"repositories.{unknown[0]} is not a known repository role")
     missing = [role for role in REPOSITORY_ROLES if role not in value]
     if missing:
         raise RegistryError(f"repositories.{missing[0]} is required")
     repositories: dict[str, str] = {}
-    for role in REPOSITORY_ROLES:
+    for role in (*REPOSITORY_ROLES, *OPTIONAL_REPOSITORY_ROLES):
+        if role not in value:
+            continue
         name = value[role]
         if not isinstance(name, str) or not _REPOSITORY_NAME.fullmatch(name):
             raise RegistryError(f"repositories.{role} must be an owner/name string")

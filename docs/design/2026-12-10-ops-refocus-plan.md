@@ -1,6 +1,6 @@
 # Ops refocus: cut plan and preparation for day-2 features
 
-Status: Steps 0–5 done on branch `ops-refocus` (2026-12-10); steps 6–10 open.
+Status: Steps 0–6a and 6c done on branch `ops-refocus` (2026-12-10); 6b and 7–10 open.
 
 ## Progress
 
@@ -15,11 +15,72 @@ Status: Steps 0–5 done on branch `ops-refocus` (2026-12-10); steps 6–10 open
 | Dead code | Done | vulture pass over `charts.py`, `report.py`, `cli.py`, `registry.py` |
 | 6a Repositories in config | Done | `repositories` section in the config file, `MOC_ENV_CONFIG` override; no hard-coded repository names in code |
 | 6b Git-clone backend | Open | Schedule around PR #61 |
-| 6c Per-environment repositories | Open | PR #61 gives each hub its own `hub-config-<name>` repo; needs an `environments.<name>.repositories` override threaded through the readers |
+| 6c Central environments repository | Done | Optional `repositories.environments` (e.g. `CCI-MOC/environments`); `<repo>/<hub>/` holds that hub's oac-apps-layout config. `environments_overlay.py` wraps the client: migrated hubs' hub-keyed paths are read there, `list` adds its hubs, checks point at it. Off until configured |
 | 7–10 Live layer prep | Open | |
 
 Result so far: 27k → 17.7k source lines, 25.7k → 18.9k test lines,
 22 → 7 commands, 1000 → 751 tests, all green.
+
+## Handoff (start here after a context reset)
+
+- Branch `ops-refocus`; `main` is untouched. `make check` must stay green
+  (ruff, mypy, tests, coverage ≥ 84%, PII scan, build).
+- Read `AGENTS.md` first: read-only rules, layout, no hard-coded repository
+  names, 4-space indentation.
+- Next work, in order: steps 7 → 8 → 9 → 10 below, then the feature backlog.
+  Step 6b (git-clone backend) is optional and independent; skip it unless
+  GitHub rate limits become a problem.
+- One commit per step, conventional-commit subjects (`feat:`, `refactor:`).
+- Open questions for the user, not decided: hosted-cluster access model for
+  the live layer (ACM search on the hub vs. per-cluster `oc` contexts); whether
+  `MOC_ENV_CONFIG` should overlay sections instead of replacing the file; hub
+  names not ending in `-infra` (about 9 places assume the suffix).
+
+## Review findings (2026-12-10)
+
+The tool answered one bring-up question ("is the repo config complete for a
+new environment?"), which is asked a few times a year. An operator managing
+clusters asks day-2 questions: is it healthy, what drifted, what expires, what
+changed, is there GPU capacity, can we upgrade. The repository also carried
+four tangled products (bring-up checker, desired-state system, docs
+generator, report publisher); only the bring-up checker was unique, and the
+reporting layer was larger than the checks. `capture-live` already collected
+ClusterVersion, ClusterOperator, Argo CD Application, and Certificate data
+that `verify-live` never evaluated.
+
+Keep: `status` bring-up phases and NEXT, cross-environment address checks,
+`list` with console/API URLs, `charts` summary/cluster/overrides, `diff`,
+read-only by default.
+
+## Feature backlog (after steps 7–10)
+
+In priority order. Each is a check module over `LiveSource` that emits the
+shared finding model, not a new subsystem.
+
+1. `health`: per hub and hosted cluster — ClusterVersion (version, available
+   updates, Failing/Progressing), degraded ClusterOperators and
+   MachineConfigPools, NotReady nodes; on hubs, HostedCluster/NodePool
+   conditions and ACM ManagedCluster availability.
+2. Argo CD: OutOfSync/Degraded Applications across clusters with the last
+   sync error. Replaces most of `verify-live` chart diffing.
+3. `expiry`: cert-manager Certificates, API/ingress certificates, Keycloak
+   client secrets, pull secret; warning/critical day thresholds; cron exit codes.
+4. Upgrade readiness: hub vs. hosted version skew, HCP/MCE support, deprecated
+   API use (APIRequestCount), pending InstallPlans, stuck CSVs.
+5. Per-host inventory reconciliation: `oac-infra` hosts ↔ Agents/BareMetalHosts
+   ↔ Nodes (declared not joined, joined not declared, wrong cluster).
+6. GPU and capacity: allocatable vs. requested GPUs per cluster/node pool,
+   quota use vs. limits, Portworx capacity.
+7. Network probes: resolve `api`/`*.apps` names against declared VIPs and
+   MetalLB pools, TCP 6443 reachability. No credentials needed.
+8. `changes`: merged PRs in the last N days across every repository touching
+   an environment (incident starting point).
+9. Access audit: cluster-admin holders, Keycloak groups → RBAC, stale bindings.
+10. Scheduled run: `health --format json` on a schedule with alerting on
+    change; only then consider publishing (Slack etc.).
+
+If ACM Observability and Alertmanager already cover 1–2 in practice, favor the
+cross-repository items (5, 7, 8), which nothing else provides.
 
 ## Goal
 

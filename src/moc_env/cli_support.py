@@ -13,6 +13,7 @@ from .credentials import CredentialError, resolve_token
 from .checks import Clock, StatusChecker
 from .completion import mark_environment_argument, mark_file_argument, mark_workload_argument
 from .diff_observed import hosted_dns_facts
+from .environments_overlay import with_environments
 from .github import GitHubClient
 from .model import Environment
 from .registry import EnvironmentRegistry
@@ -186,12 +187,12 @@ def diff_handler(
     repository_refs: dict[str, str] = {}
     repository_refs.update(parse_repository_refs(args))
 
-    client = client_factory(
+    client = with_environments(client_factory(
         token=(token_resolver or resolve_github_token)(args),
         timeout=args.timeout,
         offline=args.offline,
         refresh=args.refresh,
-    )
+    ))
     reports = []
     for index, environment_name in enumerate((args.environment_a, args.environment_b)):
         # A diff compares main for the first side with the requested refs for

@@ -219,7 +219,15 @@ repositories:
   switches: CCI-MOC/ansible-switches
 ```
 
-Every role is required. To read a fork or a renamed repository, copy the file,
+An optional `environments` role (for example `CCI-MOC/environments`) names the
+central hub-configuration repository planned by ops-docs PR #61. Each top-level
+directory there is a hub and keeps the oac-apps layout for that hub
+(`<hub>/values/<hub>/`, `<hub>/hosted-clusters/<hub>/`, `<hub>/apps/<hub>/`).
+Those hubs are added to `list`, their hub-keyed files are read from that
+directory, and their checks point at it. Hubs without a directory keep reading
+oac-apps.
+
+Every other role is required. To read a fork or a renamed repository, copy the file,
 change the value, and point `MOC_ENV_CONFIG` at the copy:
 
 ```sh

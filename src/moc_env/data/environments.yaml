@@ -10,6 +10,10 @@ repositories:
   aws: CCI-MOC/moc-aws
   dns: CCI-MOC/moc-dns
   switches: CCI-MOC/ansible-switches
+  # Optional. After the oac-apps split, hub configuration lives in
+  # <environments>/<hub>/ with the oac-apps layout for that hub. Hubs with no
+  # directory there keep reading oac-apps.
+  # environments: CCI-MOC/environments
 
 defaults:
   # All currently known local-cluster files remain required. To make a file

@@ -168,11 +168,12 @@ def list_environments(
         if isinstance(hub_inventory, dict)
         else {}
     )
-    infra_clusters = sorted(
+    environment_hubs = getattr(client, "environment_hubs", None)
+    infra_clusters = sorted({
         cluster
-        for cluster in hub_children
+        for cluster in (*hub_children, *(environment_hubs() if environment_hubs else ()))
         if isinstance(cluster, str) and cluster.endswith("-infra")
-    )
+    })
 
     inventory_text = (
         client.get_file(repository, inventory_path)
@@ -197,8 +198,8 @@ def list_environments(
                 "cluster": infra_cluster,
                 "type": "hub",
                 "status_command": hub_status_command,
-                "source_repository": repository,
-                "source_path": hub_inventory_path,
+                "source_repository": repository if infra_cluster in hub_children else getattr(client, "environments_repository", repository),
+                "source_path": hub_inventory_path if infra_cluster in hub_children else f"{infra_cluster}/",
             }
         )
         for workload_cluster in workload_clusters:
@@ -501,6 +502,7 @@ class StatusChecker:
                 client, environment, observation.infra, observation.apps
             ),
         )
+        self._apply_environment_locations(checks)
         return StatusReport(
             environment=environment,
             checks=checks,
@@ -910,6 +912,21 @@ class StatusChecker:
                     )
                     annotation = f"open PR {label} touches this but the check still fails there: {failures}"
                 check.evidence.setdefault("pr_evaluations", []).append(annotation)
+
+    def _apply_environment_locations(self, checks: list[CheckResult]) -> None:
+        """Point checks at the environments repository for migrated hubs."""
+
+        locate = getattr(self.client, "locate", None)
+        if locate is None:
+            return
+        for check in checks:
+            repository, path = locate(check.repository, check.path)
+            if repository == check.repository:
+                continue
+            check.repository, check.path = repository, path
+            check.ref = self.client.ref_for(repository)
+            if check.url and "/blob/" in check.url:
+                check.url = github_url(repository, path, check.ref)
 
     def _apply_source_refs(self, checks: list[CheckResult]) -> None:
         """Use the actual selected ref for checks and source links."""

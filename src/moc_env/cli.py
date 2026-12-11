@@ -33,6 +33,7 @@ from .completion import (
     positional_index,
     zsh_completion_script,
 )
+from .environments_overlay import with_environments
 from .environment_cache import read_environment_cache, write_environment_cache
 from .github import GitHubClient as ApiGitHubClient, GitHubError, RateLimitError
 from .github_tarball import DownloadError, new_github_client as GitHubClient, selected_backend
@@ -185,7 +186,7 @@ def _new_github_client(args: argparse.Namespace, github_token: str | None, refs:
     )
     if github_token is None:
         client.on_response = _print_unauthenticated_warning
-    return client
+    return with_environments(client)
 
 
 def _completion_handler(args: argparse.Namespace, **_context: Any) -> int:
