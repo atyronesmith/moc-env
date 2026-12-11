@@ -285,6 +285,29 @@ with `--repository-root`.
 Reports chart, node, quota, OpenShift AI, and health verdicts. `match` and
 `expected-absent` are clean; `drift` and `unverifiable` are not.
 
+A final **Cluster health** section lists findings from four checks over the same
+source (rendered by the shared findings renderer, and included in the JSON
+`findings` and `cluster_health`):
+
+| Check | Blocking | Advisory | Info |
+|---|---|---|---|
+| ClusterVersion | `Failing=True`, `Available=False` | | `Progressing=True` (upgrade target), available updates (newest five) |
+| ClusterOperators | `Degraded=True` or `Available=False`, per operator | | summary count |
+| Argo CD Applications | last operation `Failed`/`Error`; health `Degraded`/`Missing` | `OutOfSync` | health `Progressing`/`Suspended`; summary |
+| cert-manager Certificates | expired, `Ready=False`, or expiring within 7 days | expiring within 30 days | summary |
+
+Certificate expiry is measured against the evidence timestamp (the snapshot's
+capture time, or the moment a live run opened), so a snapshot gives the same
+answer every time. An unreadable kind (Forbidden, failed read) is one `unknown`
+advisory finding; a kind the cluster does not serve (no Argo CD or cert-manager)
+produces nothing. Snapshots captured before these fields were kept, or without
+the kind, give an `unknown` **info** finding ("recapture") so they do not change
+the exit code.
+
+`--fail-on` covers these findings, so with the default `advisory` a degraded
+operator, failed Argo CD sync or expiring certificate now exits `1`, on hubs and
+workloads alike.
+
 Formats: text, JSON, Markdown. Exit `0` for match/expected-absent only, `1` for
 drift or unverifiable evidence, `2` for an unknown scope, wrong snapshot, or
 repository failure. Hub verification also reports a `forbidden` verdict for

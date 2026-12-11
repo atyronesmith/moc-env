@@ -205,6 +205,7 @@ class InventoryInheritanceTest(unittest.TestCase):
         nodes = [{"metadata": {"name": f"aurora-node-{index}"}} for index in range(2)]
         snapshot = SimpleNamespace(
             manifest={"workload": WORKLOAD},
+            resources={},
             read=lambda key: (nodes if key == "nodes" else [], ""),
         )
         charts = SimpleNamespace(clusters=[SimpleNamespace(error="", rows=[])], sha="1" * 40)

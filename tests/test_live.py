@@ -42,6 +42,7 @@ def aurora_nodes(*names):
 def aurora_hub_report(document, nodes):
     snapshot = SimpleNamespace(
         manifest={"scope": "hub", "hub": AURORA_HUB, "timestamp": "2026-12-02T12:00:00+00:00"},
+        resources={},
         read=lambda key: (nodes if key == "nodes" else [], ""),
     )
     charts = SimpleNamespace(
@@ -554,7 +555,8 @@ class CaptureLiveTest(unittest.TestCase):
         self.assertEqual(pod["status"], {"phase":"Running", "conditions":[{"type":"Ready", "status":"True"}],
                                          "containerStatuses":[{"name":"main", "ready":True, "restartCount":0}]})
         app = json.loads((self.output / "applications.argoproj.io.json").read_text())["items"][0]
-        self.assertEqual(set(app), {"apiVersion", "kind", "metadata"})
+        self.assertEqual(set(app), {"apiVersion", "kind", "metadata", "status"})
+        self.assertEqual(app["status"], {})
 
     def test_only_declared_or_required_kinds_are_requested_never_secrets(self):
         manifest, _ = self.capture()

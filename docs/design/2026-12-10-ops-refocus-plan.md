@@ -1,6 +1,6 @@
 # Ops refocus: cut plan and preparation for day-2 features
 
-Status: Steps 0–6a, 6c, 7, 8, and 9 done on branch `ops-refocus` (2026-12-10); 6b and 10 open.
+Status: Steps 0–6a, 6c, 7–10 done on branch `ops-refocus` (2026-12-10); 6b open.
 
 ## Progress
 
@@ -19,10 +19,10 @@ Status: Steps 0–6a, 6c, 7, 8, and 9 done on branch `ops-refocus` (2026-12-10);
 | 7 Live source abstraction | Done | `live_source.py`: `LiveSource`, `OcLiveSource`, `SnapshotLiveSource`; `open_live()` checks identity first; `verify-live --context`/`--snapshot`; kinds declared per check (`verify_live.required_kinds()`); no longer captured unless a chart declares them: `namespaces`, `dnses`, `baselineadminnetworkpolicies`, `clusterrolebindings`, `subscriptions` |
 | 8 Fleet target map | Done | `targets.py`/`targets_cli.py`: `targets.yaml` (cluster -> `context` only, strictly validated), `moc-env targets [ENV] [--template]` probes user + Infrastructure per context and compares the API host with the declaration; `capture-live` uses the mapped context |
 | 9 Finding model | Done | `findings.py`: `Finding`, `moc-env/v1` envelope and schema (`docs/schema/moc-env-v1.json`), shared `--fail-on` exit rule, generic findings renderer. `status`/`verify-live`/`targets` JSON add `schema` and `findings`. The status text/markdown renderers in `report.py` are intentionally not rewritten; new checks (step 10) use the generic renderer |
-| 10 Use captured data | Open | |
+| 10 Use captured data | Done | `live_checks.py`: ClusterVersion, ClusterOperator, Argo CD Application and Certificate checks over any `LiveSource`; `reduce_object` keeps their status fields only; `verify-live` adds a "Cluster health" section (generic renderer) and the findings to JSON; `--fail-on` covers them |
 
-Result so far: 27k → 17.7k source lines, 25.7k → 18.9k test lines,
-22 → 7 commands, 1000 → 751 tests, all green.
+Result so far: 27k → 18.7k source lines (including the new live layer), 25.7k →
+20.4k test lines, 22 → 8 commands, 1000 → 840 tests, all green.
 
 ## Handoff (start here after a context reset)
 
@@ -30,7 +30,11 @@ Result so far: 27k → 17.7k source lines, 25.7k → 18.9k test lines,
   (ruff, mypy, tests, coverage ≥ 84%, PII scan, build).
 - Read `AGENTS.md` first: read-only rules, layout, no hard-coded repository
   names, 4-space indentation.
-- Next work, in order: steps 7 → 8 → 9 → 10 below, then the feature backlog.
+- Next work: the feature backlog below, in priority order (`health` → Argo CD →
+  `expiry` → ...). `live_checks.py` already covers the basic ClusterVersion,
+  ClusterOperator, Argo CD and Certificate parts of backlog items 1–3; extend it
+  (MachineConfigPools, HostedCluster/NodePool conditions, thresholds, a dedicated
+  command) rather than starting over.
   Step 6b (git-clone backend) is optional and independent; skip it unless
   GitHub rate limits become a problem.
 - One commit per step, conventional-commit subjects (`feat:`, `refactor:`).

@@ -817,7 +817,9 @@ Exit codes:
 | Finding at or above `--fail-on`, or chart inventory errors | `1` |
 | Invalid input, GitHub failure, offline cache miss, parse failure, or output-file failure | `2` |
 
-`verify-live` defaults to `--fail-on advisory` (exit `1` on drift or unverifiable rows) and
+`verify-live` defaults to `--fail-on advisory` (exit `1` on drift, unverifiable rows, or
+cluster-health findings such as a degraded operator, failed Argo CD sync or a certificate
+expiring within 30 days) and
 `targets` to `--fail-on blocking`. JSON output of the three commands follows the
 `moc-env/v1` finding schema; see [commands](commands.md#json-output-moc-envv1).
 

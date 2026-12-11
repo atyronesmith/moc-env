@@ -113,7 +113,13 @@ Every object is reduced before writing, including REQUIRED kinds:
 - ResourceQuotas: spec.hard.
 - DataScienceClusters: spec.components.
 - HardwareProfiles: spec.identifiers, spec.scheduling, disabled annotation.
-- ClusterVersions: status.desired.version.
+- ClusterVersions: status.desired.version, status.conditions
+  (type/status/reason/message/lastTransitionTime), status.availableUpdates[].version.
+- ClusterOperators: status.conditions (type/status/reason/message).
+- Argo CD Applications: status.sync.status, status.health.status,
+  status.operationState phase/message/finishedAt (no spec, so no Helm values).
+- Certificates: spec.secretName, status.notAfter/renewalTime, status.conditions
+  (type/status/reason/message).
 
 Environment variables, Application Helm values, last-applied annotations, and
 arbitrary specs/status are not retained. Snapshot directories are mode 0700;

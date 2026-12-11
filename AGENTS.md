@@ -29,6 +29,7 @@ operations; see `docs/design/2026-12-10-ops-refocus-plan.md`.
 - `observed.py`, `model.py`: repository observations and the check/report model.
 - `charts.py`, `feature_charts.py`, `chart_overrides.py`: `oac-apps` chart inventory.
 - `live_source.py`: `LiveSource` with `OcLiveSource` (lazy `oc get`) and `SnapshotLiveSource`; `capture_live.py` (`open_live`, snapshot writer) and `verify_live.py` (checks over any source; each section declares its kinds).
+- `live_checks.py`: cluster-health checks (ClusterVersion, ClusterOperators, Argo CD, Certificates) as pure functions from a `LiveSource` to `Finding`s; each declares its kinds.
 - `findings.py`: the shared `Finding` model, `moc-env/v1` envelope (`docs/schema/moc-env-v1.json`), `--fail-on` exit rule, and generic findings renderer; new checks emit `Finding`s.
 - `targets.py`, `targets_cli.py`: the cluster -> `oc` context map (`targets.yaml`, `context` only) and the `targets` reachability/identity probe.
 - `github.py`, `github_tarball.py`, `github_cache.py`, `local_repository.py`: repository readers.

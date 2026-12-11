@@ -77,7 +77,7 @@ def fail_on_exit(findings: Iterable[Any], fail_on: str) -> int:
     return int(any(item.severity in severities for item in findings if not getattr(item, "deferred", False)))
 
 
-def render_findings(findings: Sequence[Finding], format: str = "text") -> str:
+def render_findings(findings: Sequence[Finding], format: str = "text", heading: int = 2) -> str:
     """Findings grouped by cluster: one line per blocking/advisory finding, info collapsed to a count."""
     if format not in ("text", "markdown"):
         raise ValueError(f"unsupported findings format: {format}")
@@ -87,7 +87,7 @@ def render_findings(findings: Sequence[Finding], format: str = "text") -> str:
         groups.setdefault(finding.cluster or "(environment)", []).append(finding)
     lines: list[str] = []
     for cluster, items in groups.items():
-        lines.extend([f"## {cluster}" if markdown else cluster, ""])
+        lines.extend([f"{'#' * heading} {cluster}" if markdown else cluster, ""])
         for item in items:
             if item.severity != "info":
                 line = f"{item.severity} {item.check} | {item.reason}"

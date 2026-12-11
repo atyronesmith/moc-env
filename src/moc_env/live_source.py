@@ -104,8 +104,31 @@ def reduce_object(obj: dict[str, Any]) -> dict[str, Any]:
     elif kind == "HardwareProfile":
         result["spec"] = {key: spec[key] for key in ("identifiers", "scheduling") if key in spec}
     elif kind == "ClusterVersion":
-        result["status"] = {"desired": {"version": (status.get("desired") or {}).get("version")}}
+        result["status"] = {"desired": {"version": (status.get("desired") or {}).get("version")},
+                            "conditions": _conditions(status, ("type", "status", "reason", "message", "lastTransitionTime")),
+                            "availableUpdates": [{"version": update.get("version")}
+                                                for update in status.get("availableUpdates") or []
+                                                if isinstance(update, dict)]}
+    elif kind == "ClusterOperator":
+        result["status"] = {"conditions": _conditions(status, ("type", "status", "reason", "message"))}
+    elif kind == "Application":
+        application: dict[str, Any] = {}
+        for group, fields in (("sync", ("status",)), ("health", ("status",)),
+                            ("operationState", ("phase", "message", "finishedAt"))):
+            section = status.get(group) or {}
+            if any(field in section for field in fields):
+                application[group] = {field: section[field] for field in fields if field in section}
+        result["status"] = application
+    elif kind == "Certificate":
+        result["spec"] = {key: spec[key] for key in ("secretName",) if key in spec}
+        result["status"] = {**{key: status[key] for key in ("notAfter", "renewalTime") if key in status},
+                            "conditions": _conditions(status, ("type", "status", "reason", "message"))}
     return result
+
+
+def _conditions(status: dict[str, Any], keys: tuple[str, ...]) -> list[dict[str, Any]]:
+    return [{key: condition[key] for key in keys if key in condition}
+            for condition in status.get("conditions") or [] if isinstance(condition, dict)]
 
 
 class LiveSource:

@@ -15,7 +15,8 @@ import yaml
 
 from . import feature_charts
 from .charts import ChartInventoryError, collect_chart_inventory
-from .findings import Finding, envelope
+from . import live_checks
+from .findings import Finding, envelope, render_findings
 from .github import GitHubClient
 from .live_source import LiveSource
 from .observed import find_cluster_hosts
@@ -31,9 +32,6 @@ HARDWARE_PROFILES = "hardwareprofiles.infrastructure.opendatahub.io"
 PODS = "pods"
 SECTION_KINDS = {"Nodes": (NODES,), "Quotas": (QUOTAS,),
                 "OpenShift AI": (DATA_SCIENCE_CLUSTERS, HARDWARE_PROFILES), "Health": (PODS,)}
-# Captured but not evaluated yet; evaluated by upcoming checks.
-PENDING_KINDS = ("clusterversions.config.openshift.io", "clusteroperators.config.openshift.io",
-                "applications.argoproj.io", "certificates.cert-manager.io")
 VERDICTS = ("match", "drift", "expected-absent", "unverifiable")
 ALL_VERDICTS = (*VERDICTS, "forbidden")
 
@@ -67,8 +65,9 @@ class LocalRepositories(GitHubClient):
 
 
 def required_kinds() -> tuple[str, ...]:
-    """Every kind the sections below read, plus the kinds evaluated later."""
-    return tuple(sorted({kind for kinds in SECTION_KINDS.values() for kind in kinds} | set(PENDING_KINDS)))
+    """Every kind the sections below and the live health checks read."""
+    return tuple(sorted({kind for kinds in SECTION_KINDS.values() for kind in kinds}
+                        | set(live_checks.required_kinds())))
 
 
 def _row(name: str, verdict: str, declared: Any, live: Any, detail: str = "") -> dict[str, Any]:
@@ -429,10 +428,12 @@ def verify_live(client: GitHubClient, environment: str, workload: str | None, so
         if not nodes and not reported_pods:
             sections["Health"].append({**_row("pods", "match", "Ready", f"{len(pods or [])} pods checked"), "pods": []})
     verdicts = (*VERDICTS, "forbidden") if hub is not None else VERDICTS
+    health = live_checks.run_all(source, "hub" if hub else "workload", hub or workload)
     report: dict[str, Any] = {"environment": environment, "scope": "hub" if hub else "workload",
               "snapshot": source.manifest,
               "sources": {APPS: inventory.sha, INFRA: client.resolve_commit(INFRA)},
               "sections": sections, "undeclared": undeclared,
+            "cluster_health": [finding.to_dict() for finding in health],
               "summary": {verdict: sum(row["verdict"] == verdict for rows in sections.values() for row in rows) for verdict in verdicts}}
     if hub is not None:
         report["hub"] = hub
@@ -535,7 +536,7 @@ def live_findings(report: dict[str, Any]) -> list[Finding]:
                 state=state, severity=severity, reason=_evidence_text(row, section) or row["verdict"],
                 evidence={"verdict": row["verdict"], "declared": row["declared"], "live": row["live"]},
                 source={"live": section}))
-    return findings
+    return findings + [Finding(**item) for item in report.get("cluster_health", [])]
 
 
 def render_live_report(report: dict[str, Any], format: str = "text") -> str:
@@ -582,6 +583,8 @@ def render_live_report(report: dict[str, Any], format: str = "text") -> str:
                 f"  {'note':<15} {note['name']} | {note['detail']}")
         if format != "markdown" or notes:
             lines.append("")
+    health = render_findings([Finding(**item) for item in report.get("cluster_health", [])], format, heading=3)
+    lines.extend(["## Cluster health" if format == "markdown" else "Cluster health", "", *health.splitlines(), ""])
     lines.extend(["Sources: " + "  ".join(f"{repo}@{sha}" for repo, sha in report["sources"].items()),
                 f"{'Live' if live else 'Snapshot'} evidence only; chart matches indicate tracked-object presence, not full manifest equality."])
     return "\n".join(lines) + "\n"
