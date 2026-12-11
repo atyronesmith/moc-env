@@ -40,6 +40,7 @@ from .github_tarball import DownloadError, new_github_client as GitHubClient, se
 from .local_repository import LocalGitHubClient
 from .model import Environment
 from .live_cli import configure_capture, configure_verify, capture_handler, verify_handler
+from .targets_cli import configure_targets, targets_handler
 from .observed import discover_workload_clusters
 from .registry import EnvironmentRegistry, RegistryError
 from .repositories import resolve_repository, status_request_urls
@@ -158,6 +159,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "status": ("Report combined hub and workload repository configuration state", _configure_status, _status_handler),
         "diff": ("Compare repository configuration state for two environments", configure_diff, _diff_handler),
         "charts": ("Print which charts each hub and workload cluster receives from oac-apps", _configure_charts, _charts_handler),
+        "targets": ("Show which clusters the current oc login can reach, using the targets file", configure_targets, targets_handler),
         "list": ("List environment names that can be passed to moc-env", _configure_list, _list_handler),
         "completion": ("Print a bash or zsh completion script", _configure_completion, _completion_handler),
     }

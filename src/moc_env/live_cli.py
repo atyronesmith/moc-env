@@ -19,6 +19,7 @@ from .cli_support import (add_credential_arguments, add_format_argument, add_out
 from .completion import mark_environment_argument, mark_file_argument, mark_workload_argument
 from .github import GitHubError
 from .live_source import LOGIN_MESSAGE, CaptureError, LiveSource, SnapshotLiveSource
+from .targets import context_for
 from .verify_live import LocalRepositories, render_live_report, verify_live
 
 
@@ -39,7 +40,7 @@ def _default_capture_output(environment: str, hub: bool, now: datetime | None = 
 def configure_capture(parser: argparse.ArgumentParser) -> None:
     _scope(parser)
     mark_file_argument(parser.add_argument("--out", help="New or empty private snapshot directory (default: snapshots/<environment>-<scope>-<date>-<seconds>)"))
-    parser.add_argument("--context", help="oc context to read (default: oc's current context)")
+    parser.add_argument("--context", help="oc context to read (default: the cluster's entry in the targets file, else oc's current context)")
     parser.add_argument("--as", dest="as_user", help="Explicitly impersonate this user (otherwise never impersonate)")
     mark_file_argument(parser.add_argument("--repository-root", help="Read declared charts from local oac-apps/ and oac-infra/ directories"))
     parser.add_argument("--skip-identity-check", action="store_true",
@@ -168,8 +169,9 @@ def capture_handler(args: argparse.Namespace, **_context: Any) -> int:
         if (args.hub and hub is None) or (not args.hub and workload is None):
             return 2
         output = Path(args.out).resolve() if args.out else _default_capture_output(args.environment, bool(args.hub)).resolve()
+        context = args.context or context_for(str(hub or workload))
         manifest = capture_live(args.environment, workload, output, args.as_user,
-                                client=client, hub=hub, context=args.context,
+                                client=client, hub=hub, context=context,
                                 skip_identity_check=args.skip_identity_check, progress=reporter)
     except (OSError, ValueError, CaptureError, GitHubError, ChartInventoryError) as exc:
         reporter.finish()

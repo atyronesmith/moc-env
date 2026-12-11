@@ -1,6 +1,6 @@
 # Ops refocus: cut plan and preparation for day-2 features
 
-Status: Steps 0–6a, 6c, and 7 done on branch `ops-refocus` (2026-12-10); 6b and 8–10 open.
+Status: Steps 0–6a, 6c, 7, and 8 done on branch `ops-refocus` (2026-12-10); 6b and 9–10 open.
 
 ## Progress
 
@@ -17,7 +17,8 @@ Status: Steps 0–6a, 6c, and 7 done on branch `ops-refocus` (2026-12-10); 6b an
 | 6b Git-clone backend | Open | Schedule around PR #61 |
 | 6c Central environments repository | Done | Optional `repositories.environments` (e.g. `CCI-MOC/environments`); `<repo>/<hub>/` holds that hub's oac-apps-layout config. `environments_overlay.py` wraps the client: migrated hubs' hub-keyed paths are read there, `list` adds its hubs, checks point at it. Off until configured |
 | 7 Live source abstraction | Done | `live_source.py`: `LiveSource`, `OcLiveSource`, `SnapshotLiveSource`; `open_live()` checks identity first; `verify-live --context`/`--snapshot`; kinds declared per check (`verify_live.required_kinds()`); no longer captured unless a chart declares them: `namespaces`, `dnses`, `baselineadminnetworkpolicies`, `clusterrolebindings`, `subscriptions` |
-| 8–10 Live layer prep | Open | |
+| 8 Fleet target map | Done | `targets.py`/`targets_cli.py`: `targets.yaml` (cluster -> `context` only, strictly validated), `moc-env targets [ENV] [--template]` probes user + Infrastructure per context and compares the API host with the declaration; `capture-live` uses the mapped context |
+| 9–10 Live layer prep | Open | |
 
 Result so far: 27k → 17.7k source lines, 25.7k → 18.9k test lines,
 22 → 7 commands, 1000 → 751 tests, all green.
@@ -32,10 +33,11 @@ Result so far: 27k → 17.7k source lines, 25.7k → 18.9k test lines,
   Step 6b (git-clone backend) is optional and independent; skip it unless
   GitHub rate limits become a problem.
 - One commit per step, conventional-commit subjects (`feat:`, `refactor:`).
-- Open questions for the user, not decided: hosted-cluster access model for
-  the live layer (ACM search on the hub vs. per-cluster `oc` contexts); whether
-  `MOC_ENV_CONFIG` should overlay sections instead of replacing the file; hub
-  names not ending in `-infra` (about 9 places assume the suffix).
+- Decided: hosted clusters are reached through per-cluster `oc` contexts (no
+  ACM search); `targets.yaml` maps cluster -> context.
+- Open questions for the user, not decided: whether `MOC_ENV_CONFIG` should
+  overlay sections instead of replacing the file; hub names not ending in
+  `-infra` (about 9 places assume the suffix).
 
 ## Review findings (2026-12-10)
 
@@ -119,7 +121,8 @@ shrinking proportionally.
 3. **PR #61 (hub-config repo split).** If it is landing soon, do step 6
    (git-clone backend) after the split so path logic is rewritten once.
 4. **Hosted-cluster access model** for the live layer: ACM search API on the
-   hub versus per-cluster kubeconfig contexts. Affects step 7.
+   hub versus per-cluster kubeconfig contexts. **Decided (2026-12-10):**
+   per-cluster `oc` contexts, mapped in `targets.yaml` (step 8).
 
 ## Removal steps
 

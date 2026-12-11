@@ -29,6 +29,7 @@ dependencies match CI.
 | `status` | Fleet table, or one environment's hub and/or workload checks | GitHub repositories, issue, optional PRs | User cache; optional `--output` |
 | `diff` | Compare two environments' repository structure | GitHub repositories | User cache; optional `--output` |
 | `charts` | Show chart composition or per-cluster value overrides | `oac-apps`, optionally local/cached | User cache; optional `--output` |
+| `targets` | Show which clusters the current `oc` login can reach, per the targets file | Targets file, declarations, live clusters (`oc get` identity reads) | Optional `--output`; never the targets file |
 | `capture-live` | Capture a read-only cluster snapshot with `oc` | Live cluster, declarations | New snapshot directory; never the repository |
 | `verify-live` | Compare declarations with a live cluster (`--context`) or an offline snapshot (`--snapshot`) | Live cluster or snapshot, declarations | Optional `--output` |
 | `completion` | Print a Bash or Zsh completion script | None | stdout only |
@@ -174,6 +175,51 @@ or output failure.
 
 ## Live cluster verification
 
+### `moc-env targets [ENVIRONMENT] [--template] [--format text|json]`
+
+```sh
+moc-env targets
+moc-env targets oac-prod --format json
+moc-env targets --template > ~/.config/moc-env/targets.yaml
+```
+
+Shows every hub and hosted cluster from `list` (optionally one environment) with
+its mapped `oc` context, state, user, API host and identity result. Hosted
+clusters are reached through their own `oc` contexts, so this is the first thing
+to run to see whether a later live command fails for "not logged in" rather than
+real drift. It runs only `oc --context NAME get` for the current user and
+Infrastructure, with a 10 second request timeout, and probes clusters
+concurrently (output order is stable).
+
+States: `unmapped` (no context in the targets file), `not-logged-in` (login
+required, or the context does not exist), `unreachable` (timeout or `oc get`
+failed), `reachable`. Reachable clusters get an identity result: `verified`
+(live API host matches the declaration), `mismatch` (it differs; the wrong
+context is probably mapped) or `unverified` (the declaration cannot be compared;
+the reason is printed).
+
+The targets file is `$MOC_ENV_TARGETS`, else `$XDG_CONFIG_HOME/moc-env/targets.yaml`,
+else `~/.config/moc-env/targets.yaml`. A missing file means no targets.
+
+```yaml
+clusters:
+  oac-example-infra:
+    context: example-hub
+  oac-example-gpu:
+    context: example-gpu
+```
+
+Only `context` (a non-empty string not starting with `-`) is allowed per
+cluster; any other key is an error, so tokens and credentials cannot be stored
+there. `--template` prints a skeleton with every listed cluster commented out
+(valid but empty as printed; uncomment and fill in) and runs no `oc`.
+`capture-live` uses the mapped context when `--context` is omitted;
+`verify-live` always needs an explicit `--context` or `--snapshot`.
+
+Exit `0` when every mapped cluster is reachable with identity other than
+`mismatch` (unmapped clusters alone do not fail), `1` otherwise, `2` for an
+invalid targets file, unknown environment or repository failure.
+
 ### `moc-env capture-live ENVIRONMENT (--workload WORKLOAD | --hub) [--out DIR] [--context NAME]`
 
 ```sh
@@ -193,8 +239,8 @@ Without `--out`, writes under `./snapshots/` using
 `<environment>-<hub|workload>-YYYY-MM-DD-<seconds-since-local-midnight>`.
 
 Use `--repository-root ../MOC` to read declarations from local clones, or omit
-it to use GitHub. `--context NAME` passes `--context NAME` to `oc` (default: `oc`'s
-current context); it never accepts tokens. `--skip-identity-check` records an explicit unverified
+it to use GitHub. `--context NAME` passes `--context NAME` to `oc` (default: the
+cluster's entry in the targets file, else `oc`'s current context); it never accepts tokens. `--skip-identity-check` records an explicit unverified
 identity instead of failing the API-host comparison. `--as USER` adds an
 impersonation flag only when requested. `--progress` and `--verbose` control
 stderr progress.

@@ -25,6 +25,11 @@ from .verify_live import APPS, chart_templates, required_kinds, template_kinds
 
 EXCLUDED = frozenset({"Secret", "Event", "Endpoints", "ReplicaSet", "ReplicationController"})
 
+
+class IdentityMismatch(CaptureError):
+    """The live API host differs from the declared one."""
+
+
 # Infrastructure supplies the API URL for cluster identity without reading
 # kubeconfig or credentials. The current user is a separate named User GET.
 USER_KEY = "users.user.openshift.io"
@@ -147,7 +152,7 @@ def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
         if not hub_candidates:
             return unverified(f"declared API name cannot be derived: clusterAPIDomainName/clusterDomain in {path}")
         if live_host not in hub_candidates:
-            raise CaptureError(f"cluster API host {live_host} does not match declared API hosts {', '.join(hub_candidates)} for {hub}")
+            raise IdentityMismatch(f"cluster API host {live_host} does not match declared API hosts {', '.join(hub_candidates)} for {hub}")
         manifest["identity_verified"] = True
         return
 
@@ -196,7 +201,7 @@ def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
         candidates = [f"api-internal-{cluster_name}.{internal}",
                         f"api-external-{cluster_name}.{external}"]
     if live_host not in candidates:
-        raise CaptureError(f"cluster API host {live_host} does not match declared API hosts {', '.join(candidates)} for {workload}")
+        raise IdentityMismatch(f"cluster API host {live_host} does not match declared API hosts {', '.join(candidates)} for {workload}")
     manifest["identity_verified"] = True
 
 
@@ -205,6 +210,21 @@ def _ip_address(value: str):
         return ip_address(value)
     except ValueError:
         return None
+
+
+def infrastructure_api_url(data: Any, error: str) -> tuple[str | None, str | None]:
+    """The cluster's apiServerURL from a raw Infrastructure list, or why it is unavailable."""
+    if data is not None and (
+        not isinstance(data, dict)
+        or not isinstance(data.get("items"), list)
+        or not all(isinstance(item, dict) for item in data["items"])
+        or (data.get("metadata") or {}).get("continue")
+    ):
+        data, error = None, "invalid or incomplete resource list"
+    infrastructure: dict[str, Any] = next((item for item in (data or {}).get("items", [])
+                            if (item.get("metadata") or {}).get("name") == "cluster"), {})
+    api_url = (infrastructure.get("status") or {}).get("apiServerURL")
+    return api_url, None if api_url else error or "Infrastructure status.apiServerURL missing"
 
 
 def open_live(environment: str, workload: str | None, *, hub: str | None = None,
@@ -240,19 +260,9 @@ def open_live(environment: str, workload: str | None, *, hub: str | None = None,
         manifest["user"] = (identity.get("metadata") or {}).get("name")
     if identity_error:
         manifest["user_error"] = identity_error
-    infrastructure_data, infrastructure_error = source.get_raw(INFRASTRUCTURE_KEY)
-    if infrastructure_data is not None and (
-        not isinstance(infrastructure_data, dict)
-        or not isinstance(infrastructure_data.get("items"), list)
-        or not all(isinstance(item, dict) for item in infrastructure_data["items"])
-        or (infrastructure_data.get("metadata") or {}).get("continue")
-    ):
-        infrastructure_data, infrastructure_error = None, "invalid or incomplete resource list"
-    infrastructure: dict[str, Any] = next((item for item in (infrastructure_data or {}).get("items", [])
-                            if (item.get("metadata") or {}).get("name") == "cluster"), {})
-    manifest["api_url"] = (infrastructure.get("status") or {}).get("apiServerURL")
-    if not manifest["api_url"]:
-        manifest["api_url_error"] = infrastructure_error or "Infrastructure status.apiServerURL missing"
+    manifest["api_url"], api_url_error = infrastructure_api_url(*source.get_raw(INFRASTRUCTURE_KEY))
+    if api_url_error:
+        manifest["api_url_error"] = api_url_error
     client = client if client is not None else GitHubClient(token=None)
     try:
         _verify_identity(manifest, client, environment, workload, hub, skip_identity_check)

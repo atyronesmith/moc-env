@@ -40,6 +40,13 @@ List every discovered hub and workload cluster:
 uv run moc-env list
 ```
 
+Show which clusters your `oc` logins can reach (maps clusters to contexts in
+`~/.config/moc-env/targets.yaml`; `--template` prints a skeleton):
+
+```sh
+uv run moc-env targets
+```
+
 Print the fleet-wide repository status:
 
 ```sh
@@ -127,7 +134,7 @@ Snapshots contain real cluster names and the capturing user's identity and must 
 Without `--out`, `capture-live` writes under `./snapshots/` with a
 scope-and-timestamped directory name.
 
-Only `capture-live` and `verify-live --context` access a cluster (read-only
+Only `targets`, `capture-live` and `verify-live --context` access a cluster (read-only
 `oc get`). `verify-live --snapshot` reads the snapshot and declared
 repositories; use `--repository-root <dir>` with local `oac-apps/` and
 `oac-infra/` directories to avoid network access entirely. Text is the default;

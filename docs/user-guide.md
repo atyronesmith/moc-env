@@ -28,6 +28,7 @@ view.
 | `moc-env status ENV --workload [NAME]` | Inspect one environment's workload-cluster state | Yes | With `--output` | No |
 | `moc-env charts` | Show chart groups, feature labels, per-cluster received charts, or per-cluster value overrides | Yes | With `--output` | No |
 | `moc-env diff ENV_A ENV_B` | Compare two environments' repository structure | Yes | With `--output` | No |
+| `moc-env targets [ENV]` | Show which clusters the current `oc` login can reach (read-only identity reads) | Yes | No | No |
 | `moc-env capture-live ENV` | Capture a read-only live snapshot with an existing `oc` session | Optional | New snapshot directory | No |
 | `moc-env verify-live ENV` | Compare declarations with a live cluster (`--context NAME`) or a captured snapshot (`--snapshot DIR`) | Optional | With `--output` | No |
 
@@ -237,6 +238,25 @@ MOC_ENV_CONFIG=~/moc-env.yaml uv run moc-env status bu-ist-demo
 
 `--ref REPO=REF` and `--local REPO=PATH` accept a role (`apps`), a short name
 (`oac-apps`), or the full `owner/name`; unknown names are rejected.
+
+### Set up targets
+
+Hosted clusters are reached through per-cluster `oc` contexts. Map each cluster
+to its context once, then check the logins:
+
+```sh
+oc config get-contexts -o name
+moc-env targets --template > ~/.config/moc-env/targets.yaml   # edit: uncomment and fill in
+moc-env targets
+```
+
+The file is `$MOC_ENV_TARGETS`, else `$XDG_CONFIG_HOME/moc-env/targets.yaml`,
+else `~/.config/moc-env/targets.yaml`. It holds only `context` names, never
+credentials. `moc-env targets` reports each cluster as `unmapped`,
+`not-logged-in`, `unreachable` or `reachable`, and whether the live API host
+matches the declaration (`mismatch` usually means the wrong context is mapped).
+`capture-live` then uses the mapped context automatically. See
+[commands](commands.md#moc-env-targets-environment---template---format-textjson).
 
 ## Recommended end-to-end workflow
 
@@ -913,7 +933,8 @@ Current commands do not:
 - create branches, commits, worktrees, or pull requests;
 - approve, merge, close, comment on, or force-push a PR;
 - connect to a live OpenShift or Argo CD cluster, except `capture-live` and
-  `verify-live --context`, which run read-only `oc get` with an existing session;
+  `verify-live --context` and `targets`, which run read-only `oc get` with an
+  existing session;
 - claim deployment, health, or compliance.
 
 Reports remain local unless you deliberately publish them with an external

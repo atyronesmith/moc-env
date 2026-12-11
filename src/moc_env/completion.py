@@ -17,12 +17,14 @@ COMMANDS = (
     "diff",
     "list",
     "status",
+    "targets",
 )
 
 COMMAND_DESCRIPTIONS = {
     "capture-live": "capture a read-only snapshot using an existing oc session",
     "verify-live": "verify repository declarations against a live cluster or an offline snapshot",
     "list": "list hub and workload clusters",
+    "targets": "show which clusters this oc login can reach",
     "status": "report combined hub and workload repository status",
     "charts": "print the charts each cluster receives from oac-apps",
     "diff": "compare repository status for two environments",

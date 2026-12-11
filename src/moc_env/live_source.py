@@ -208,11 +208,13 @@ class OcLiveSource(LiveSource):
 
     def __init__(self, manifest: dict[str, Any], context: str | None = None,
                 as_user: str | None = None,
-                progress: Callable[[dict[str, Any]], None] | None = None):
+                progress: Callable[[dict[str, Any]], None] | None = None,
+                timeout: int | None = None):
         self.manifest = manifest
         self.context = context
         self.as_user = as_user
         self.progress = progress
+        self.timeout = timeout
         self.resources = {}
         self.commands: list[list[str]] = []
         self.position = 0
@@ -231,7 +233,7 @@ class OcLiveSource(LiveSource):
         self.position += 1
         details = {"resource": key, "position": self.position, "total": self.total,
                     "all_namespaces": "--all-namespaces" in arguments}
-        request_timeout = 120 if key.startswith("customresourcedefinitions.") else 30
+        request_timeout = self.timeout or (120 if key.startswith("customresourcedefinitions.") else 30)
         command = ["oc", *(["--context", self.context] if self.context else []),
                     "get", key, *arguments, "-o", "json", f"--request-timeout={request_timeout}s"]
         if self.as_user:
@@ -262,7 +264,8 @@ class OcLiveSource(LiveSource):
             if any(word in error for word in ("unauthorized", "must be logged in", "provide credentials",
                                             "expired",
                                             "missing or incomplete configuration", "no configuration has been provided",
-                                            "current-context is not set", "no context exists")):
+                                            "current-context is not set", "no context exists",
+                                            "context was not found")):
                 self._emit("oc_end", **details, outcome="failed", count=None, elapsed=monotonic() - started)
                 raise CaptureError(LOGIN_MESSAGE)
             if "forbidden" in error:
