@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from .dns_names import valid_dns_name
 
 
 class RegistryError(ValueError):
@@ -88,6 +90,7 @@ _ALLOWED_KEYS = {
     "optional_local_cluster_components",
     "keycloak_client_name",
     "deferred",
+    "dns_canary",
 }
 
 _ALLOWED_ROOT_KEYS = {
@@ -113,6 +116,7 @@ class EnvironmentRegistry:
     deployment_hub_patterns: tuple[str, ...] = ()
     test_clusters: tuple[str, ...] = ()
     boot_image_exempt_groups: tuple[str, ...] = ()
+    dns_canaries: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path | str | None = None) -> "EnvironmentRegistry":
@@ -162,6 +166,7 @@ class EnvironmentRegistry:
         optional: dict[str, tuple[str, ...]] = {}
         keycloak_names: dict[str, str] = {}
         deferred: dict[str, tuple[DeferredCheck, ...]] = {}
+        canaries: dict[str, str] = {}
 
         for environment, settings in environments.items():
             if not isinstance(environment, str) or not environment:
@@ -211,6 +216,9 @@ class EnvironmentRegistry:
                 settings.get("deferred", ()),
                 f"{section}.deferred",
             )
+            canary = _dns_canary(settings.get("dns_canary", defaults.get("dns_canary")), f"{section}.dns_canary")
+            if canary:
+                canaries[environment] = canary
 
         return cls(
             issues=issues,
@@ -225,6 +233,7 @@ class EnvironmentRegistry:
             deployment_hub_patterns=deployment_patterns,
             test_clusters=test_clusters,
             boot_image_exempt_groups=boot_image_exempt_groups,
+            dns_canaries=canaries,
         )
 
     def issue(self, environment: str) -> int | None:
@@ -243,6 +252,11 @@ class EnvironmentRegistry:
 
     def deferred(self, environment: str) -> tuple[DeferredCheck, ...]:
         return self.deferred_checks.get(environment, ())
+
+    def dns_canary(self, environment: str) -> str | None:
+        """The name `dns-check` resolves to detect the internal view, if the environment overrides it."""
+
+        return self.dns_canaries.get(environment)
 
     def boot_image_exempt(self, ansible_group: str | None) -> bool:
         """Whether the group is known to have no boot_image_url by design."""
@@ -303,6 +317,17 @@ def _validate_section(path: str, settings: dict[str, Any]) -> None:
             )
     if "deferred" in settings:
         _deferred_list(settings["deferred"], f"{path}.deferred")
+    if "dns_canary" in settings:
+        _dns_canary(settings["dns_canary"], f"{path}.dns_canary")
+
+
+def _dns_canary(value: Any, path: str) -> str | None:
+    if value is None or value == "":
+        return None
+    name = valid_dns_name(value)
+    if name is None:
+        raise RegistryError(f"{path} must be a valid DNS name")
+    return name
 
 
 def _issue_number(value: Any, path: str) -> int:

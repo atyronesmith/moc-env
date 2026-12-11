@@ -35,6 +35,9 @@ defaults:
     - user-workload-monitoring.yaml
   optional_local_cluster_components: []
 
+# Per-environment `dns_canary: NAME` overrides the name `dns-check` resolves to
+# tell the internal DNS view from the external one (default: the hub's
+# api-int name). Unset here on purpose.
 environments:
   bu-ist-demo:
     issue: 666

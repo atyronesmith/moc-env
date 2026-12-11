@@ -17,6 +17,7 @@ import yaml
 
 from .charts import ChartInventoryError, collect_chart_inventory
 from .cross_repo import nested_value
+from .dns_names import valid_dns_name
 from .github import GitHubClient, GitHubError
 from .live_source import LOGIN_MESSAGE, CaptureError, OcLiveSource, native_resources
 from .model import Environment
@@ -111,16 +112,6 @@ def _api_host(address: Any) -> str | None:
             return None
 
 
-def _dns_name(value: Any) -> str | None:
-    if not isinstance(value, str):
-        return None
-    name = value.removesuffix(".").lower()
-    if not name or len(name) > 253:
-        return None
-    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-    return name if all(re.fullmatch(label, part) for part in name.split(".")) else None
-
-
 def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
                     environment: str, workload: str | None, hub: str | None,
                     skip: bool) -> None:
@@ -146,8 +137,8 @@ def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
         if _ip_address(live_host):
             return unverified(
                 f"live API host is an IP address ({live_host}) while the declaration at {path} gives a DNS name")
-        api_name = _dns_name(nested_value(values, ("clusterAPIDomainName",)))
-        cluster_domain = _dns_name(nested_value(values, ("clusterDomain",)))
+        api_name = valid_dns_name(nested_value(values, ("clusterAPIDomainName",)))
+        cluster_domain = valid_dns_name(nested_value(values, ("clusterDomain",)))
         hub_candidates = [api_name] if api_name else ([f"api.{cluster_domain}"] if cluster_domain else [])
         if not hub_candidates:
             return unverified(f"declared API name cannot be derived: clusterAPIDomainName/clusterDomain in {path}")
@@ -192,9 +183,9 @@ def _verify_identity(manifest: dict[str, Any], client: GitHubClient,
             return
         # Mirror hosted-cluster's hcpInternalDomain, hcpExternalDomain,
         # serviceDefaults/serviceHostname, and kubeAPIServerDNSName helpers.
-        internal = _dns_name(nested_value(hub_values, ("hcpInternalDomain",)))
-        external = _dns_name(effective_hcp_external_domain(hub_values))
-        cluster_name = _dns_name(nested_value(values, ("clusterName",)))
+        internal = valid_dns_name(nested_value(hub_values, ("hcpInternalDomain",)))
+        external = valid_dns_name(effective_hcp_external_domain(hub_values))
+        cluster_name = valid_dns_name(nested_value(values, ("clusterName",)))
         if internal is None or external is None or cluster_name is None:
             manifest["identity_reason"] = f"declared API names cannot be derived: clusterName in {path}; hcpInternalDomain/hcpExternalDomain in {hub_path}"
             return

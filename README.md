@@ -11,8 +11,8 @@ collect a read-only snapshot, and `verify-live --context NAME` reads a cluster
 live; `verify-live --snapshot DIR` compares a snapshot offline.
 
 Current capabilities include fleet and per-environment status, environment
-comparison, chart inventory with per-cluster value overrides, and opt-in live
-snapshot capture and verification.
+comparison, chart inventory with per-cluster value overrides, DNS checks
+against declarations, and opt-in live snapshot capture and verification.
 
 The project is refocusing on day-2 operations; see the
 [ops refocus plan](docs/design/2026-12-10-ops-refocus-plan.md).
@@ -45,6 +45,14 @@ Show which clusters your `oc` logins can reach (maps clusters to contexts in
 
 ```sh
 uv run moc-env targets
+```
+
+Check that the DNS names an environment declares resolve to the declared
+addresses and match what the authoritative servers publish (needs `dig`; see
+[DNS check](docs/user-guide.md#dns-check)):
+
+```sh
+uv run moc-env dns-check oac-prod
 ```
 
 Print the fleet-wide repository status:
@@ -135,7 +143,8 @@ Without `--out`, `capture-live` writes under `./snapshots/` with a
 scope-and-timestamped directory name.
 
 Only `targets`, `capture-live` and `verify-live --context` access a cluster (read-only
-`oc get`). `verify-live --snapshot` reads the snapshot and declared
+`oc get`). `dns-check` queries DNS only (system resolver and `dig`), for names
+derived from repository declarations. `verify-live --snapshot` reads the snapshot and declared
 repositories; use `--repository-root <dir>` with local `oac-apps/` and
 `oac-infra/` directories to avoid network access entirely. Text is the default;
 `--format json|markdown` and `--output` follow the existing report conventions.

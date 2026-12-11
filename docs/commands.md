@@ -30,6 +30,7 @@ dependencies match CI.
 | `diff` | Compare two environments' repository structure | GitHub repositories | User cache; optional `--output` |
 | `charts` | Show chart composition or per-cluster value overrides | `oac-apps`, optionally local/cached | User cache; optional `--output` |
 | `targets` | Show which clusters the current `oc` login can reach, per the targets file | Targets file, declarations, live clusters (`oc get` identity reads) | Optional `--output`; never the targets file |
+| `dns-check` | Check that declared DNS names resolve to the declared addresses and match the authoritative servers | Declarations (GitHub), DNS (system resolver, `dig`) | Optional `--output`; DNS queries only |
 | `capture-live` | Capture a read-only cluster snapshot with `oc` | Live cluster, declarations | New snapshot directory; never the repository |
 | `verify-live` | Compare declarations with a live cluster (`--context`) or an offline snapshot (`--snapshot`) | Live cluster or snapshot, declarations | Optional `--output` |
 | `completion` | Print a Bash or Zsh completion script | None | stdout only |
@@ -49,7 +50,7 @@ These options appear on most repository-reading commands.
 | `--timeout SECONDS` | GitHub request timeout. |
 | `--no-prs` | Skip pull-request reads on `status`. |
 | `--prs` | Inspect pull requests even when unauthenticated. |
-| `--fail-on {blocking,advisory,never}` | Exit `1` when a finding has this severity or higher. Default `never` for `status`, `advisory` for `verify-live`, `blocking` for `targets`. |
+| `--fail-on {blocking,advisory,never}` | Exit `1` when a finding has this severity or higher. Default `never` for `status`, `advisory` for `verify-live`, `blocking` for `targets` and `dns-check`. |
 | `--ref REPO=REF` | Read a repository at a branch or pull-request head. Repeatable. |
 | `--local REPO=PATH` | Read `oac-apps` from a local checkout. Available on `charts` only. |
 | `--repository-root PATH` | Read local `oac-apps/` and `oac-infra/` declarations. Available on live commands. |
@@ -221,6 +222,38 @@ Exit `0` when every mapped cluster is reachable with identity other than
 `mismatch` (unmapped clusters alone do not fail), `1` otherwise, `2` for an
 invalid targets file, unknown environment or repository failure.
 
+### `moc-env dns-check ENVIRONMENT [--hub | --workload [NAME]] [--view auto|internal|external] [--ref REPO=REF] [--dns-timeout SECONDS] [--format text|json]`
+
+```sh
+moc-env dns-check oac-prod
+moc-env dns-check oac-prod --workload workload0 --view internal
+moc-env dns-check oac-prod --ref moc-dns=pull/42/head --format json
+```
+
+Checks, from this machine, that the DNS names an environment declares resolve
+to the declared addresses, and that the authoritative servers publish what the
+moc-dns zonefiles say. It needs `dig` on `PATH` (exit `2` with an install hint
+otherwise, before any query). Names come from the hub-image variables
+(`api`, `api-int`, `*.apps`), the hosted-cluster values (API internal/external,
+the apps wildcard, `dns.records`) and the declared hosted-zone delegations.
+See the [user guide](user-guide.md#dns-check) for views, result states and the
+macOS note.
+
+- `--view auto` (default) detects the internal view with a canary lookup (the
+  hub's `api-int` name, or `dns_canary` for the environment in the
+  configuration file); `internal` and `external` force it.
+- `--ref REPO=REF` reads declarations from a branch or pull-request head; the
+  output then says the declarations are not from `main`.
+- `--dns-timeout` (default 3 seconds) applies per DNS query; `--timeout` is the
+  GitHub request timeout.
+- Formats: text and JSON. JSON is the `moc-env/v1` envelope plus a `dns` object
+  (`view`, `canary`, `refs`, `dig`, `results`).
+
+Exit `0` unless a finding is at or above `--fail-on` (default `blocking`); `2`
+for a missing `dig`, unknown environment or workload, bad `--ref`, or GitHub
+failure. Results depend on where and when the command runs, so there is no
+snapshot form and `verify-live` does not run it.
+
 ### `moc-env capture-live ENVIRONMENT (--workload WORKLOAD | --hub) [--out DIR] [--context NAME]`
 
 ```sh
@@ -322,7 +355,7 @@ current declarations, a fresh checkout, or omit `--repository-root`.
 
 ## JSON output (moc-env/v1)
 
-`status`, `verify-live` and `targets` with `--format json` share one finding
+`status`, `verify-live`, `targets` and `dns-check` with `--format json` share one finding
 model, described by [`docs/schema/moc-env-v1.json`](schema/moc-env-v1.json)
 (JSON Schema draft 2020-12). Each document has `schema` (`"moc-env/v1"`),
 `command`, `generated_at`, `finding_counts` (`total`, `severity`, `state`) and

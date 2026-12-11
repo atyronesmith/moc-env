@@ -29,6 +29,7 @@ view.
 | `moc-env charts` | Show chart groups, feature labels, per-cluster received charts, or per-cluster value overrides | Yes | With `--output` | No |
 | `moc-env diff ENV_A ENV_B` | Compare two environments' repository structure | Yes | With `--output` | No |
 | `moc-env targets [ENV]` | Show which clusters the current `oc` login can reach (read-only identity reads) | Yes | No | No |
+| `moc-env dns-check ENV` | Check that declared DNS names resolve to the declared addresses (system resolver and `dig`; needs `dig`) | Yes | With `--output` | No |
 | `moc-env capture-live ENV` | Capture a read-only live snapshot with an existing `oc` session | Optional | New snapshot directory | No |
 | `moc-env verify-live ENV` | Compare declarations with a live cluster (`--context NAME`) or a captured snapshot (`--snapshot DIR`) | Optional | With `--output` | No |
 
@@ -257,6 +258,63 @@ credentials. `moc-env targets` reports each cluster as `unmapped`,
 matches the declaration (`mismatch` usually means the wrong context is mapped).
 `capture-live` then uses the mapped context automatically. See
 [commands](commands.md#moc-env-targets-environment---template---format-textjson).
+
+### DNS check
+
+`moc-env dns-check ENV` answers: do the names this environment declares
+resolve, to the addresses the repositories declare, and does what the
+authoritative servers publish equal what moc-dns declares? It queries DNS only,
+and only for names derived from repository declarations. It needs `dig`
+(macOS: built in; RHEL/Fedora: `dnf install bind-utils`; Debian/Ubuntu:
+`apt install dnsutils`).
+
+```sh
+moc-env dns-check oac-prod                      # hub and every workload
+moc-env dns-check oac-prod --hub
+moc-env dns-check oac-prod --workload workload0 --view internal
+moc-env dns-check oac-prod --ref moc-dns=pull/42/head   # before a DNS change merges
+```
+
+Three kinds of finding, each with the declaration it came from:
+
+- **Resolution** (`dns.<cluster>.<name>.resolve`): the name resolved through the
+  system resolver (`getaddrinfo`, what `oc` and browsers see). `matches`; an
+  extra address is `value_mismatch` advisory; a missing declared address is
+  `value_mismatch` blocking; no answer is `missing` blocking; a timeout is
+  `unreachable` advisory. A wildcard is checked with a random label under it.
+- **Authoritative** (`.authoritative`): for names a moc-dns zonefile declares,
+  every name server of the zone is asked directly (no recursion) and must answer
+  authoritatively with the zonefile's addresses. A server that differs or
+  returns NXDOMAIN is blocking ("zonefile change not published?" or a stale
+  server), even when this machine cannot see the name.
+- **Delegation** (`dns.<zone>.delegation`): the live NS set of each delegated
+  hosted-cluster domain equals the declared one.
+
+**Views.** Some names (`api-int`, the internal hosted-cluster API) exist only
+inside the VPN. With `--view auto`, a canary lookup (the hub's `api-int` name)
+decides: if it resolves you have the internal view, if not the external one.
+From the external view, an internal-only name that does not resolve is
+`unknown` advisory ("rerun on the VPN or with `--view internal`"), not a
+failure; with the internal view it is `missing` blocking. The hub `api` and
+`*.apps` names are externally reachable, so a missing answer is blocking in
+both views. Override the canary per environment with `dns_canary: NAME` in the
+configuration file.
+
+**macOS note.** VPN split DNS on macOS uses scoped resolvers (`/etc/resolver/*`)
+that `dig` ignores; `dig` reads only `/etc/resolv.conf`. So resolution is judged
+by `getaddrinfo`, and `dig` is used only to explain a failure (the response code
+is in the finding evidence) and to ask explicit servers. The NS lookups for
+authoritative and delegation checks use `dig`'s default resolver, so on a VPN
+that is split by scoped resolver an internal zone may need `--view internal` and
+a working `/etc/resolv.conf` path to it.
+
+Hosted-cluster names follow the `hosted-cluster` chart: the API names are
+`api-internal-<clusterName>.<hcpInternalDomain>` and
+`api-external-<clusterName>.<hcpExternalDomain>`, the apps wildcard is
+`*.apps.<clusterName>.<baseDomain>`, and `dns.records[]` hostnames are checked
+against their `target`/`targets`. They exist only when the merged values set
+`dns.enabled` (and `dns.autoGenerate` for the generated ones); otherwise one
+`not_applicable` info finding says the chart publishes nothing.
 
 ## Recommended end-to-end workflow
 
@@ -820,7 +878,7 @@ Exit codes:
 `verify-live` defaults to `--fail-on advisory` (exit `1` on drift, unverifiable rows, or
 cluster-health findings such as a degraded operator, failed Argo CD sync or a certificate
 expiring within 30 days) and
-`targets` to `--fail-on blocking`. JSON output of the three commands follows the
+`targets` and `dns-check` to `--fail-on blocking`. JSON output of these commands follows the
 `moc-env/v1` finding schema; see [commands](commands.md#json-output-moc-envv1).
 
 With the default `--fail-on never`, missing configuration in a status report
@@ -941,6 +999,9 @@ Current commands do not:
 - connect to a live OpenShift or Argo CD cluster, except `capture-live` and
   `verify-live --context` and `targets`, which run read-only `oc get` with an
   existing session;
+- send DNS queries other than `dns-check`'s read-only lookups (system resolver
+  and `dig`, never zone transfers or updates), and only for names declared in
+  the repositories;
 - claim deployment, health, or compliance.
 
 Reports remain local unless you deliberately publish them with an external

@@ -21,6 +21,7 @@ from .observed import (
 )
 from . import feature_charts
 from .workload_networks import ESI_NETWORKS_PATH, parse_esi_networks
+from .zonefile import zone_records
 from .repositories import (
     ANSIBLE_SWITCHES_REPOSITORY,
     EVERPURE_REPOSITORY,
@@ -652,11 +653,7 @@ def _dns_records_check(
         text = client.get_file(MOC_DNS_REPOSITORY, zone_path)
     except GitHubError as exc:
         return _unknown("hub.moc_dns_records", "hub", environment.infra_cluster, MOC_DNS_REPOSITORY, "zonefiles/", f"moc-dns could not be read: {exc}", {"domain": domain})
-    records: dict[str, str] = {}
-    for line in text.splitlines():
-        match = re.match(r"^(\S+?)\.?\s+\d+\s+IN\s+A\s+(\S+)", line)
-        if match:
-            records[match.group(1)] = match.group(2)
+    records = {name: value for name, kind, value in zone_records(text) if kind == "A"}
     expected = {f"api.{domain}": api_ip, f"api-int.{domain}": api_ip, f"*.apps.{domain}": ingress_ip}
     observed = {name: records.get(name) for name in expected}
     missing = [name for name, value in observed.items() if value is None]

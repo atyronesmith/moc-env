@@ -26,6 +26,9 @@ model and renderers first.
   `--ref` and `--local` reads.
 - **Live snapshots**: `capture-live` and offline `verify-live`; see
   [live-verification.md](design/live-verification.md).
+- **DNS check**: `dns-check` compares declared DNS names with the system
+  resolver and the authoritative servers (`dig`); see
+  [the plan](design/2026-12-10-dns-check-plan.md).
 - **KubeVirt checks**: KubeVirt-hosted workloads are checked against their
   infrastructure cluster, its component values, and its kubeconfig secret.
 

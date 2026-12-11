@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from moc_env.diff_observed import hosted_dns_facts
+from moc_env.diff_observed import hosted_dns_facts, hosted_domains, read_hosted_dns
 from moc_env.github import GitHubError
 from moc_env.report import build_environment_diff, render_diff_markdown, render_diff_text
 
@@ -133,6 +133,33 @@ resource "aws_route53_record" "internal" {
         facts = hosted_dns_facts(DnsClient(files), report("oac-prod"))
         self.assertEqual(facts["hosted_cluster_zone_delegation"], "moc-dns zonefile")
         self.assertEqual(facts["hosted_cluster_wildcard_records"], "moc-aws hosted-zones.tf")
+
+    def test_declared_name_servers_are_exposed(self):
+        files = {
+            ("CCI-MOC/moc-dns", "zonefiles/example.org.zone"): "hcp.oac-prod.example.org. 172800 IN NS ns1.example.net.\nhcp.oac-prod.example.org. 172800 IN NS NS2.example.net.\n",
+            ("CCI-MOC/moc-aws", "hosted-zones.tf"): '''resource "aws_route53_record" "literal" {
+    name = "hcp-int.oac-prod.example.org"
+    type = "NS"
+    records = ["ns3.example.net.", "ns4.example.net"]
+}
+resource "aws_route53_record" "reference" {
+    name = "baseless.oac-prod.example.org"
+    type = "NS"
+    records = aws_route53_zone.this["x"].name_servers
+}
+''',
+        }
+        domains = hosted_domains({"hcpExternalDomain": "hcp.oac-prod.example.org.", "hcpInternalDomain": "hcp-int.oac-prod.example.org",
+                                  "baseDomain": "baseless.oac-prod.example.org"})
+        declared = read_hosted_dns(DnsClient(files), domains)
+        servers = {domain: sorted(ns for item in found for ns in item.nameservers)
+                   for domain, found in declared.delegations.items()}
+        self.assertEqual(servers, {"hcp.oac-prod.example.org": ["ns1.example.net", "ns2.example.net"],
+                                   "hcp-int.oac-prod.example.org": ["ns3.example.net", "ns4.example.net"],
+                                   "baseless.oac-prod.example.org": []})
+        self.assertEqual(declared.delegations["baseless.oac-prod.example.org"][0].location, "moc-aws hosted-zones.tf")
+        self.assertEqual(hosted_domains(None), frozenset())
+        self.assertEqual(read_hosted_dns(DnsClient({}), frozenset()).facts(), {})
 
     def test_bu_delegation_without_wildcards_is_not_mistaken_for_records(self):
         text = '''locals {

@@ -9,6 +9,9 @@ GitHub or connect to a live cluster.
 - Python 3.11 or newer
 - [uv](https://docs.astral.sh/uv/)
 - Git
+- Optional: `dig` (macOS: built in; RHEL/Fedora: `dnf install bind-utils`;
+  Debian/Ubuntu: `apt install dnsutils`) to run `dns-check`. The tests never
+  run `dig` or query DNS; they use fake resolvers.
 - Optional: [pre-commit](https://pre-commit.com/) for local hooks
 
 ## Local pre-commit checks

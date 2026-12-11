@@ -241,6 +241,13 @@ zpty -d child
         self.assertEqual(exit_code, 4)
         self.assertEqual(stdout, "")
 
+        exit_code, stdout, _ = self.run_cli(
+            ["__complete-option", "dns-check", "--output", "reports/"]
+        )
+
+        self.assertEqual(exit_code, 4)
+        self.assertEqual(stdout, "")
+
     def test_hidden_completion_rejects_non_completable_positionals(self) -> None:
         exit_code, _, _ = self.run_cli(
             ["__complete-positional", "list", "2", "moc-env", "list", ""]
@@ -318,6 +325,22 @@ zpty -d child
                             "bu-ist-",
                         ],
                         "bu-ist-demo-workload0\n",
+                    ),
+                    (
+                        ["__complete-positional", "dns-check", "2", "moc-env", "dns-check", "bu-ist-"],
+                        "bu-ist-demo\n",
+                    ),
+                    (
+                        ["__complete-option", "dns-check", "--workload", "bu-ist-"],
+                        "bu-ist-demo-workload0\n",
+                    ),
+                    (
+                        ["__complete-option", "dns-check", "--view", "i"],
+                        "internal\n",
+                    ),
+                    (
+                        ["__complete-option", "dns-check", "--fail-on", "a"],
+                        "advisory\n",
                     ),
                 ):
                     with self.subTest(arguments=arguments):

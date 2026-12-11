@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/CCI-MOC/moc-env/docs/schema/moc-env-v1.json",
   "title": "moc-env/v1 findings envelope",
-  "description": "Top-level keys of `status`, `verify-live` and `targets` JSON output that are stable within v1. Other keys may change.",
+  "description": "Top-level keys of `status`, `verify-live`, `targets` and `dns-check` JSON output that are stable within v1. Other keys may change.",
   "type": "object",
   "required": ["schema", "command", "generated_at", "finding_counts", "findings"],
   "properties": {
     "schema": {"const": "moc-env/v1"},
-    "command": {"enum": ["status", "verify-live", "targets"]},
+    "command": {"enum": ["status", "verify-live", "targets", "dns-check"]},
     "generated_at": {"type": "string"},
     "finding_counts": {
       "type": "object",
