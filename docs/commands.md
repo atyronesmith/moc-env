@@ -49,6 +49,7 @@ These options appear on most repository-reading commands.
 | `--timeout SECONDS` | GitHub request timeout. |
 | `--no-prs` | Skip pull-request reads on `status`. |
 | `--prs` | Inspect pull requests even when unauthenticated. |
+| `--fail-on {blocking,advisory,never}` | Exit `1` when a finding has this severity or higher. Default `never` for `status`, `advisory` for `verify-live`, `blocking` for `targets`. |
 | `--ref REPO=REF` | Read a repository at a branch or pull-request head. Repeatable. |
 | `--local REPO=PATH` | Read `oac-apps` from a local checkout. Available on `charts` only. |
 | `--repository-root PATH` | Read local `oac-apps/` and `oac-infra/` declarations. Available on live commands. |
@@ -62,7 +63,7 @@ Exit codes are consistent across the CLI:
 | Result | Code |
 |---|---:|
 | Successful report | `0` |
-| Status gap matching `--fail-on`, chart inventory errors, or live drift | `1` |
+| Finding at or above `--fail-on`, or chart inventory errors | `1` |
 | Invalid input, failed repository read, offline cache miss, parse failure, or output failure | `2` |
 
 ## Discovery and repository status
@@ -295,6 +296,33 @@ Version skew matters: `--repository-root` uses that checkout as-is. If it
 predates a workload's current layout, `verify-live` reports an unknown workload
 even though `capture-live` could resolve it from the inventory. Use the cached
 current declarations, a fresh checkout, or omit `--repository-root`.
+
+## JSON output (moc-env/v1)
+
+`status`, `verify-live` and `targets` with `--format json` share one finding
+model, described by [`docs/schema/moc-env-v1.json`](schema/moc-env-v1.json)
+(JSON Schema draft 2020-12). Each document has `schema` (`"moc-env/v1"`),
+`command`, `generated_at`, `finding_counts` (`total`, `severity`, `state`) and
+`findings`. Every finding has `id`, `check`, `scope` (`hub`, `workload`,
+`environment`), `cluster`, `state`, `severity` (`blocking`, `advisory`,
+`info`), `reason`, `evidence` (object), `next_action` and `source` (the
+repository and path, or `{"live": kind}`).
+
+States are the ones `status` uses (`requested`, `missing`, `partial`, `unknown`,
+`pr_open`, `pr_merged`, `declared_in_main`, `blocked`, `value_mismatch`,
+`not_applicable`) plus `matches` and `unreachable` for live reads.
+`verify-live` rows map `match` to `matches`/info, `expected-absent` to
+`not_applicable`/info, `drift` to `value_mismatch`/blocking, `unverifiable` to
+`unknown`/advisory, and RBAC-`forbidden` to `unknown`/info (it never changed the
+exit code); the original verdict is in `evidence.verdict`. `targets` maps
+`not-logged-in`, `unreachable` and `mismatch` to blocking, `unverified` to
+advisory, and `verified` and `unmapped` to info.
+
+Stability: the envelope keys above and the Finding fields are stable within v1;
+new fields are added only with a new schema version. Every other key (the
+`status` checks and phases, the `verify-live` sections, the `targets` rows) keeps
+its existing shape but may change. `targets --format json` is now an object with
+the per-cluster rows under `targets` (it was a bare list).
 
 ## Utility commands
 

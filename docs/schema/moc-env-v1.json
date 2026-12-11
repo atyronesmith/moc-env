@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CCI-MOC/moc-env/docs/schema/moc-env-v1.json",
+  "title": "moc-env/v1 findings envelope",
+  "description": "Top-level keys of `status`, `verify-live` and `targets` JSON output that are stable within v1. Other keys may change.",
+  "type": "object",
+  "required": ["schema", "command", "generated_at", "finding_counts", "findings"],
+  "properties": {
+    "schema": {"const": "moc-env/v1"},
+    "command": {"enum": ["status", "verify-live", "targets"]},
+    "generated_at": {"type": "string"},
+    "finding_counts": {
+      "type": "object",
+      "required": ["total", "severity", "state"],
+      "properties": {
+        "total": {"type": "integer"},
+        "severity": {"type": "object", "additionalProperties": {"type": "integer"}},
+        "state": {"type": "object", "additionalProperties": {"type": "integer"}}
+      }
+    },
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/Finding"}}
+  },
+  "$defs": {
+    "Finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "check", "scope", "cluster", "state", "severity", "reason", "evidence", "next_action", "source"],
+      "properties": {
+        "id": {"type": "string"},
+        "check": {"type": "string"},
+        "scope": {"enum": ["hub", "workload", "environment"]},
+        "cluster": {"type": ["string", "null"]},
+        "state": {"enum": ["requested", "missing", "partial", "unknown", "pr_open", "pr_merged", "declared_in_main", "blocked", "value_mismatch", "not_applicable", "matches", "unreachable"]},
+        "severity": {"enum": ["blocking", "advisory", "info"]},
+        "reason": {"type": "string"},
+        "evidence": {"type": "object"},
+        "next_action": {"type": ["string", "null"]},
+        "source": {"type": ["object", "null"]}
+      }
+    }
+  }
+}

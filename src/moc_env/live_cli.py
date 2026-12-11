@@ -14,13 +14,14 @@ from typing import Any
 from .capture_live import capture_live, open_live
 from .charts import ChartInventoryError
 from .checks import list_environments
-from .cli_support import (add_credential_arguments, add_format_argument, add_output,
-                        resolve_output_format, resolve_workload_argument, write_output)
+from .cli_support import (add_credential_arguments, add_fail_on_argument, add_format_argument,
+                        add_output, resolve_output_format, resolve_workload_argument, write_output)
 from .completion import mark_environment_argument, mark_file_argument, mark_workload_argument
+from .findings import fail_on_exit, now_iso
 from .github import GitHubError
 from .live_source import LOGIN_MESSAGE, CaptureError, LiveSource, SnapshotLiveSource
 from .targets import context_for
-from .verify_live import LocalRepositories, render_live_report, verify_live
+from .verify_live import LocalRepositories, live_findings, render_live_report, verify_live
 
 
 def _scope(parser: argparse.ArgumentParser) -> None:
@@ -65,6 +66,7 @@ def configure_verify(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--verbose", action="store_true",
                         help="Also show each file read and each chart checked")
     add_format_argument(parser)
+    add_fail_on_argument(parser, "advisory")
     add_output(parser, "Write the verification report to this file instead of stdout", infers_format=True)
     add_credential_arguments(parser)
 
@@ -212,6 +214,7 @@ def verify_handler(args: argparse.Namespace, **_context: Any) -> int:
             reporter({"event": "manifest", "message": "Reading snapshot manifest"})
             source = SnapshotLiveSource(Path(args.snapshot))
         report = verify_live(client, args.environment, workload, source, hub=hub, progress=reporter)
+        report["generated_at"] = now_iso(_context.get("clock"))
     except (OSError, ValueError, GitHubError, ChartInventoryError) as exc:
         reporter.finish()
         message = str(exc)
@@ -222,4 +225,4 @@ def verify_handler(args: argparse.Namespace, **_context: Any) -> int:
         render_live_report(report, args.format),
         f"{args.format} verification report",
     )
-    return result or (1 if report["summary"]["drift"] or report["summary"]["unverifiable"] else 0)
+    return result or fail_on_exit(live_findings(report), args.fail_on)

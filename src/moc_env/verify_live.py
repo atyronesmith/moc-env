@@ -15,6 +15,7 @@ import yaml
 
 from . import feature_charts
 from .charts import ChartInventoryError, collect_chart_inventory
+from .findings import Finding, envelope
 from .github import GitHubClient
 from .live_source import LiveSource
 from .observed import find_cluster_hosts
@@ -509,10 +510,39 @@ def _row_evidence(row: dict[str, Any], section: str) -> str:
     return _field_differences(row["declared"], row["live"], field)
 
 
+VERDICT_FINDINGS = {  # verdict -> (state, severity); forbidden stays exit-neutral as before
+    "match": ("matches", "info"), "expected-absent": ("not_applicable", "info"),
+    "drift": ("value_mismatch", "blocking"), "unverifiable": ("unknown", "advisory"),
+    "forbidden": ("unknown", "info"),
+}
+
+
+def _evidence_text(row: dict[str, Any], section: str) -> str:
+    return row["detail"] if section == "Health" else _row_evidence(row, section)
+
+
+def live_findings(report: dict[str, Any]) -> list[Finding]:
+    """One finding per report row."""
+    scope = report["scope"]
+    cluster = report.get("hub") or report.get("workload")
+    findings = []
+    for section, rows in report["sections"].items():
+        for row in rows:
+            state, severity = VERDICT_FINDINGS[row["verdict"]]
+            slug = re.sub(r"[^a-z0-9._-]+", "-", f"{section}.{row['name']}".lower()).strip("-")
+            findings.append(Finding(
+                id=f"live.{slug}", check=f"{section}: {row['name']}", scope=scope, cluster=cluster,
+                state=state, severity=severity, reason=_evidence_text(row, section) or row["verdict"],
+                evidence={"verdict": row["verdict"], "declared": row["declared"], "live": row["live"]},
+                source={"live": section}))
+    return findings
+
+
 def render_live_report(report: dict[str, Any], format: str = "text") -> str:
     """Use shared JSON and Markdown table machinery and CLI output conventions."""
     if format == "json":
-        return render_json(report)
+        return render_json({**report, **envelope(
+            "verify-live", live_findings(report), generated_at=report.get("generated_at"))})
     manifest = report["snapshot"]
     live = manifest.get("source") == "live"
     origin = f"live {manifest.get('context') or 'current context'} · " if live else "snapshot "
@@ -528,7 +558,7 @@ def render_live_report(report: dict[str, Any], format: str = "text") -> str:
         lines.extend([("## " if format == "markdown" else "") + section, ""])
         rendered_rows = []
         for row in rows:
-            evidence = row["detail"] if section == "Health" else _row_evidence(row, section)
+            evidence = _evidence_text(row, section)
             pod_lines = []
             if section == "Health":
                 pod_names = [f"{pod['namespace']}/{pod['name']}" for pod in row.get("pods", [])]

@@ -14,6 +14,7 @@ from .checks import Clock, StatusChecker
 from .completion import mark_environment_argument, mark_file_argument, mark_workload_argument
 from .diff_observed import hosted_dns_facts
 from .environments_overlay import with_environments
+from .findings import FAIL_ON
 from .github import GitHubClient
 from .model import Environment
 from .registry import EnvironmentRegistry
@@ -32,6 +33,15 @@ def add_credential_arguments(parser: argparse.ArgumentParser) -> None:
     cache_mode = parser.add_mutually_exclusive_group()
     cache_mode.add_argument("--offline", action="store_true", help="Serve GitHub responses only from the local response cache")
     cache_mode.add_argument("--refresh", action="store_true", help="Ignore cached GitHub responses and request current data")
+
+
+def add_fail_on_argument(parser: argparse.ArgumentParser, default: str) -> None:
+    parser.add_argument(
+        "--fail-on",
+        choices=FAIL_ON,
+        default=default,
+        help=f"Exit 1 when a finding has this severity or higher (default: {default})",
+    )
 
 
 def add_output(
@@ -129,12 +139,7 @@ def configure_status(parser: argparse.ArgumentParser) -> None:
         help="Read a repository at a branch or pull-request head, for example --ref oac-apps=pull/246/head (repeatable)",
     )
     parser.add_argument("--details", action="store_true", help="Append full per-check findings after the one-screen summary")
-    parser.add_argument(
-        "--fail-on",
-        choices=("blocking", "advisory", "never"),
-        default="never",
-        help="Exit 1 when a status report has this severity or higher (default: never)",
-    )
+    add_fail_on_argument(parser, "never")
     parser.add_argument(
         "--verbose",
         action="store_true",

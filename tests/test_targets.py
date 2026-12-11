@@ -216,7 +216,9 @@ class TargetsCommandTest(unittest.TestCase):
         code, stdout, stderr, oc = self.run_cli(
             "--format", "json", contexts={"hub-ctx": {"url": OTHER_URL}, "gpu-ctx": {"url": GOOD_URL}})
         self.assertEqual((code, stderr), (0, ""))
-        results = json.loads(stdout)
+        document = json.loads(stdout)
+        self.assertEqual((document["schema"], document["command"]), ("moc-env/v1", "targets"))
+        results = document["targets"]
         self.assertEqual([r["cluster"] for r in results], [r["cluster"] for r in ROWS])
         self.assertEqual(set(results[0]), {"environment", "cluster", "type", "context", "state",
                                             "user", "api_host", "identity", "reason"})
@@ -258,7 +260,7 @@ class TargetsCommandTest(unittest.TestCase):
     def test_environment_filter(self):
         self.targets()
         code, stdout, _, _ = self.run_cli("test-env", "--format", "json")
-        self.assertEqual((code, len(json.loads(stdout))), (0, 3))
+        self.assertEqual((code, len(json.loads(stdout)["targets"])), (0, 3))
 
     def test_template_runs_no_oc_and_prints_a_valid_but_empty_file(self):
         self.targets(test_env_workload0="gpu-ctx")

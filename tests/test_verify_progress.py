@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -66,7 +67,7 @@ class VerifyProgressTest(unittest.TestCase):
             patch("moc_env.verify_live.monotonic", side_effect=lambda: next(ticks) / 10),
             patch.object(cli, "_resolve_github_token", side_effect=AssertionError("local repos need no credentials")),
         ):
-            code = cli.main(arguments)
+            code = cli.main(arguments, clock=lambda: datetime(2026, 12, 11, tzinfo=timezone.utc))
             flushes = flush.call_count
         return code, stdout.getvalue(), stderr.getvalue(), flushes
 

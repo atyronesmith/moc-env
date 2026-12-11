@@ -34,6 +34,7 @@ from .completion import (
     zsh_completion_script,
 )
 from .environments_overlay import with_environments
+from .findings import Finding, envelope, fail_on_exit
 from .environment_cache import read_environment_cache, write_environment_cache
 from .github import GitHubClient as ApiGitHubClient, GitHubError, RateLimitError
 from .github_tarball import DownloadError, new_github_client as GitHubClient, selected_backend
@@ -398,7 +399,9 @@ def _status_handler(
         )
     report_dict = report.to_dict()
     if args.format == "json":
-        rendered = render_json(report_dict)
+        findings = [Finding.from_check(check) for check in report.checks if not check.deferred]
+        generated_at = report.metadata.generated_at if report.metadata else None
+        rendered = render_json({**report_dict, **envelope("status", findings, generated_at=generated_at)})
     elif args.format == "markdown":
         rendered = render_markdown(report_dict)
     else:
@@ -416,22 +419,9 @@ def _status_handler(
 
 
 def _fail_on_exit(report: Any, fail_on: str) -> int:
-    """Return the ``--fail-on`` exit code, ignoring deferred checks.
+    """Return the ``--fail-on`` exit code, ignoring deferred checks."""
 
-    Deferred checks are excluded from the report state and severity counts, so
-    they must not turn a "no gaps" run into exit 1.
-    """
-
-    active = [check for check in report.checks if not check.deferred]
-    if fail_on == "blocking" and any(
-        check.severity == "blocking" for check in active
-    ):
-        return 1
-    if fail_on == "advisory" and any(
-        check.severity in {"blocking", "advisory"} for check in active
-    ):
-        return 1
-    return 0
+    return fail_on_exit(report.checks, fail_on)
 
 
 def _diff_handler(

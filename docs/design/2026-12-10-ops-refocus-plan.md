@@ -1,6 +1,6 @@
 # Ops refocus: cut plan and preparation for day-2 features
 
-Status: Steps 0–6a, 6c, 7, and 8 done on branch `ops-refocus` (2026-12-10); 6b and 9–10 open.
+Status: Steps 0–6a, 6c, 7, 8, and 9 done on branch `ops-refocus` (2026-12-10); 6b and 10 open.
 
 ## Progress
 
@@ -18,7 +18,8 @@ Status: Steps 0–6a, 6c, 7, and 8 done on branch `ops-refocus` (2026-12-10); 6b
 | 6c Central environments repository | Done | Optional `repositories.environments` (e.g. `CCI-MOC/environments`); `<repo>/<hub>/` holds that hub's oac-apps-layout config. `environments_overlay.py` wraps the client: migrated hubs' hub-keyed paths are read there, `list` adds its hubs, checks point at it. Off until configured |
 | 7 Live source abstraction | Done | `live_source.py`: `LiveSource`, `OcLiveSource`, `SnapshotLiveSource`; `open_live()` checks identity first; `verify-live --context`/`--snapshot`; kinds declared per check (`verify_live.required_kinds()`); no longer captured unless a chart declares them: `namespaces`, `dnses`, `baselineadminnetworkpolicies`, `clusterrolebindings`, `subscriptions` |
 | 8 Fleet target map | Done | `targets.py`/`targets_cli.py`: `targets.yaml` (cluster -> `context` only, strictly validated), `moc-env targets [ENV] [--template]` probes user + Infrastructure per context and compares the API host with the declaration; `capture-live` uses the mapped context |
-| 9–10 Live layer prep | Open | |
+| 9 Finding model | Done | `findings.py`: `Finding`, `moc-env/v1` envelope and schema (`docs/schema/moc-env-v1.json`), shared `--fail-on` exit rule, generic findings renderer. `status`/`verify-live`/`targets` JSON add `schema` and `findings`. The status text/markdown renderers in `report.py` are intentionally not rewritten; new checks (step 10) use the generic renderer |
+| 10 Use captured data | Open | |
 
 Result so far: 27k → 17.7k source lines, 25.7k → 18.9k test lines,
 22 → 7 commands, 1000 → 751 tests, all green.

@@ -814,8 +814,12 @@ Exit codes:
 | Result | Code |
 |---|---:|
 | Successful report or diff | `0` |
-| Status gap matching `--fail-on`, chart inventory errors, or live drift | `1` |
+| Finding at or above `--fail-on`, or chart inventory errors | `1` |
 | Invalid input, GitHub failure, offline cache miss, parse failure, or output-file failure | `2` |
+
+`verify-live` defaults to `--fail-on advisory` (exit `1` on drift or unverifiable rows) and
+`targets` to `--fail-on blocking`. JSON output of the three commands follows the
+`moc-env/v1` finding schema; see [commands](commands.md#json-output-moc-envv1).
 
 With the default `--fail-on never`, missing configuration in a status report
 does not cause a non-zero exit. This remains a reporting tool, not a deployment

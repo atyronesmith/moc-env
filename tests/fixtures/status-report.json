@@ -1728,6 +1728,7 @@
       "verifies": "Reads CCI-MOC/MOC-issues issue #666 through the GitHub issues API and inspects only its state field. The check passes when that state is `open`, which records the environment request as still open."
     }
   ],
+  "command": "status",
   "current_phase": {
     "hub": 3,
     "workload": 2
@@ -1743,6 +1744,837 @@
       "bu-ist-demo-workload0"
     ]
   },
+  "finding_counts": {
+    "severity": {
+      "advisory": 6,
+      "blocking": 8,
+      "info": 17
+    },
+    "state": {
+      "blocked": 6,
+      "declared_in_main": 16,
+      "missing": 6,
+      "partial": 2,
+      "requested": 1
+    },
+    "total": 31
+  },
+  "findings": [
+    {
+      "check": "bu-ist-demo-infra host inventory",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "hosts": [
+          {
+            "ansible_group": "controller",
+            "bm_management": null,
+            "bmc_addr": null,
+            "boot_image_url": "http://10.2.0.82/boot/discovery.iso",
+            "name": "control-0",
+            "node_name": "MOC-R4PAC10U31-S1A"
+          }
+        ]
+      },
+      "id": "hub.inventory",
+      "next_action": null,
+      "reason": "The inventory contains a bu-ist-demo-infra group with 1 hosts.",
+      "scope": "hub",
+      "severity": "info",
+      "source": {
+        "path": "infra/inventory/00hosts.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-infra"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Hub image inventory",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "path_present": true
+      },
+      "id": "hub.image_inventory",
+      "next_action": null,
+      "reason": "The hub-image inventory contains the all.children.bu-ist-demo-infra key.",
+      "scope": "hub",
+      "severity": "info",
+      "source": {
+        "path": "hub-images/inventory.yml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-infra"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Hub image variables",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "path_present": true,
+        "values": {
+          "api_ip": "10.20.27.11",
+          "base_domain": "int.massopen.cloud",
+          "cluster_domain_name": "bu-ist-demo",
+          "dns_ip": "8.8.8.8",
+          "ingress_ip": "10.20.27.12",
+          "machine_network": "10.20.26.0/23"
+        }
+      },
+      "id": "hub.image_vars",
+      "next_action": null,
+      "reason": "All six required hub-image variables are present in main; their values are not validated.",
+      "scope": "hub",
+      "severity": "info",
+      "source": {
+        "path": "hub-images/group_vars/bu-ist-demo-infra/vars.yml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-infra"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Hub moc-dns records",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "records": {
+          "*.apps.bu-ist-demo.int.massopen.cloud": "10.20.27.12",
+          "api-int.bu-ist-demo.int.massopen.cloud": "10.20.27.11",
+          "api.bu-ist-demo.int.massopen.cloud": "10.20.27.11"
+        },
+        "zone": "int.massopen.cloud",
+        "zonefile": "zonefiles/int.massopen.cloud.zone"
+      },
+      "id": "hub.moc_dns_records",
+      "next_action": null,
+      "reason": "All required hub DNS records in zonefiles/int.massopen.cloud.zone match the hub-image variables.",
+      "scope": "hub",
+      "severity": "info",
+      "source": {
+        "path": "zonefiles/int.massopen.cloud.zone",
+        "ref": "main",
+        "repository": "CCI-MOC/moc-dns"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "bu-ist-demo-infra update-agents inputs",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "agent_label_hosts": [
+          {
+            "bm_management": null,
+            "documented_mac_addr": null,
+            "documented_resource_class": "bu-ist-demo-control",
+            "host": "control-0",
+            "mac_addr": "00:11:22:33:44:55",
+            "node_name": "MOC-R4PAC10U31-S1A",
+            "resource_class": "bu-ist-demo-control"
+          }
+        ],
+        "missing_variables": {},
+        "openstack_hosts_skipped": 0,
+        "resource_class_documentation_path": "docs/hardware-and-network-configuration.md",
+        "resource_class_mismatches": []
+      },
+      "id": "hub.agent_labels_inputs",
+      "next_action": null,
+      "reason": "Every non-openstack host has the mac_addr and resource_class inputs required by infra/update-agents.yaml.",
+      "scope": "hub",
+      "severity": "info",
+      "source": {
+        "path": "infra/update-agents.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-infra"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "bu-ist-demo-infra boot image",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "boot_image_exempt_groups": [],
+        "check_rule": "The boot-image filename must contain the full cluster name `bu-ist-demo-infra`; generic `discovery.iso` does not satisfy this rule.",
+        "generic_discovery_iso": true
+      },
+      "id": "hub.boot_image",
+      "next_action": "Generate and publish a hub-specific discovery ISO, then replace the generic boot_image_url for every host in the hub cluster group.",
+      "reason": "A boot image URL is present, but it points to the generic discovery.iso rather than a cluster-specific image.",
+      "scope": "hub",
+      "severity": "blocking",
+      "source": {
+        "path": "infra/inventory/00hosts.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-infra"
+      },
+      "state": "partial"
+    },
+    {
+      "check": "Hub OIDC client",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "client": {
+          "block_name": {
+            "confidence": "exact",
+            "provenance": {
+              "path": "main.tf",
+              "ref": "main",
+              "repository": "CCI-MOC/moc-keycloak"
+            },
+            "value": "bu_ist_demo_infra"
+          },
+          "cluster_name": {
+            "confidence": "exact",
+            "provenance": {
+              "path": "main.tf",
+              "ref": "main",
+              "repository": "CCI-MOC/moc-keycloak"
+            },
+            "value": "bu-ist-demo-infra"
+          },
+          "redirect_uri": {
+            "confidence": "exact",
+            "provenance": {
+              "path": "main.tf",
+              "ref": "main",
+              "repository": "CCI-MOC/moc-keycloak"
+            },
+            "value": "https://oauth-openshift.apps.bu-ist-demo.int.massopen.cloud/oauth2callback/mocsso"
+          },
+          "secret_name": {
+            "confidence": "exact",
+            "provenance": {
+              "path": "main.tf",
+              "ref": "main",
+              "repository": "CCI-MOC/moc-keycloak"
+            },
+            "value": "cluster/bu-ist-demo-infra/keycloak-oidc"
+          }
+        },
+        "fields": {
+          "client": {
+            "expected": "bu-ist-demo-infra",
+            "observed": "bu-ist-demo-infra",
+            "status": "match"
+          },
+          "client_secret_name": {
+            "expected": "cluster/bu-ist-demo-infra/keycloak-oidc",
+            "observed": "cluster/bu-ist-demo-infra/keycloak-oidc",
+            "status": "match"
+          },
+          "openshift_redirect_uri": {
+            "expected": "https://oauth-openshift.apps.bu-ist-demo.int.massopen.cloud/oauth2callback/mocsso",
+            "observed": "https://oauth-openshift.apps.bu-ist-demo.int.massopen.cloud/oauth2callback/mocsso",
+            "status": "match"
+          }
+        }
+      },
+      "id": "hub.oidc_client",
+      "next_action": null,
+      "reason": "All expected Keycloak OIDC client fields match.",
+      "scope": "hub",
+      "severity": "info",
+      "source": {
+        "path": "main.tf",
+        "ref": "main",
+        "repository": "CCI-MOC/moc-keycloak"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Hub hosted-cluster defaults",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "accepted_path_groups": [
+          [
+            "hosted-clusters/bu-ist-demo-infra/values.yaml"
+          ]
+        ],
+        "expected_path_count": 1,
+        "expected_paths": [
+          "hosted-clusters/bu-ist-demo-infra/values.yaml"
+        ],
+        "optional_paths": [],
+        "path_count": 0,
+        "paths": []
+      },
+      "id": "hub.hosted_cluster_defaults",
+      "next_action": "Create or complete the hub hosted-cluster defaults file at hosted-clusters/<hub>/values.yaml in CCI-MOC/oac-apps.",
+      "reason": "None of the 1 required file exist in main under hosted-clusters/bu-ist-demo-infra. Missing: hosted-clusters/bu-ist-demo-infra/values.yaml. File contents are not read.",
+      "scope": "hub",
+      "severity": "blocking",
+      "source": {
+        "path": "hosted-clusters/bu-ist-demo-infra/values.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "missing"
+    },
+    {
+      "check": "Hub-wide component values",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "accepted_path_groups": [
+          [
+            "values/bu-ist-demo-infra/hcp-config.yaml",
+            "values/bu-ist-demo-infra/local-cluster/hcp-config.yaml"
+          ]
+        ],
+        "expected_path_count": 1,
+        "expected_paths": [
+          "values/bu-ist-demo-infra/hcp-config.yaml"
+        ],
+        "optional_paths": [],
+        "path_count": 0,
+        "paths": []
+      },
+      "id": "hub.component_values",
+      "next_action": "Create or complete values/<hub>/hcp-config.yaml or values/<hub>/local-cluster/hcp-config.yaml in CCI-MOC/oac-apps for HCP and secret-selector values.",
+      "reason": "None of the 1 required file exist in main under values/bu-ist-demo-infra. Missing: values/bu-ist-demo-infra/hcp-config.yaml. File contents are not read.",
+      "scope": "hub",
+      "severity": "blocking",
+      "source": {
+        "path": "values/bu-ist-demo-infra",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "missing"
+    },
+    {
+      "check": "Hub local-cluster values",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "accepted_path_groups": [
+          [
+            "values/bu-ist-demo-infra/local-cluster/acm.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/acm-placements.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/cert-manager.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/cluster-certificates.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/cluster-version.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/external-dns-operator.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/external-secrets.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/hcp-config.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/keycloak-oauth.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/metallb.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/openshift-gitops.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/portworx.yaml"
+          ],
+          [
+            "values/bu-ist-demo-infra/local-cluster/user-workload-monitoring.yaml"
+          ]
+        ],
+        "expected_path_count": 13,
+        "expected_paths": [
+          "values/bu-ist-demo-infra/local-cluster/acm.yaml",
+          "values/bu-ist-demo-infra/local-cluster/acm-placements.yaml",
+          "values/bu-ist-demo-infra/local-cluster/cert-manager.yaml",
+          "values/bu-ist-demo-infra/local-cluster/cluster-certificates.yaml",
+          "values/bu-ist-demo-infra/local-cluster/cluster-version.yaml",
+          "values/bu-ist-demo-infra/local-cluster/external-dns-operator.yaml",
+          "values/bu-ist-demo-infra/local-cluster/external-secrets.yaml",
+          "values/bu-ist-demo-infra/local-cluster/hcp-config.yaml",
+          "values/bu-ist-demo-infra/local-cluster/keycloak-oauth.yaml",
+          "values/bu-ist-demo-infra/local-cluster/metallb.yaml",
+          "values/bu-ist-demo-infra/local-cluster/openshift-gitops.yaml",
+          "values/bu-ist-demo-infra/local-cluster/portworx.yaml",
+          "values/bu-ist-demo-infra/local-cluster/user-workload-monitoring.yaml"
+        ],
+        "optional_paths": [],
+        "path_count": 0,
+        "paths": []
+      },
+      "id": "hub.local_cluster_values",
+      "next_action": "Copy the required local-cluster component files from an existing hub environment and adjust cluster-specific names and addresses.",
+      "reason": "None of the 13 required files exist in main under values/bu-ist-demo-infra/local-cluster. Missing: values/bu-ist-demo-infra/local-cluster/acm.yaml, values/bu-ist-demo-infra/local-cluster/acm-placements.yaml, values/bu-ist-demo-infra/local-cluster/cert-manager.yaml, values/bu-ist-demo-infra/local-cluster/cluster-certificates.yaml, values/bu-ist-demo-infra/local-cluster/cluster-version.yaml, values/bu-ist-demo-infra/local-cluster/external-dns-operator.yaml, values/bu-ist-demo-infra/local-cluster/external-secrets.yaml, values/bu-ist-demo-infra/local-cluster/hcp-config.yaml, values/bu-ist-demo-infra/local-cluster/keycloak-oauth.yaml, values/bu-ist-demo-infra/local-cluster/metallb.yaml, values/bu-ist-demo-infra/local-cluster/openshift-gitops.yaml, values/bu-ist-demo-infra/local-cluster/portworx.yaml, values/bu-ist-demo-infra/local-cluster/user-workload-monitoring.yaml. File contents are not read.",
+      "scope": "hub",
+      "severity": "blocking",
+      "source": {
+        "path": "values/bu-ist-demo-infra/local-cluster",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "missing"
+    },
+    {
+      "check": "Hub ArgoCD applications",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "accepted_path_groups": [
+          [
+            "apps/bu-ist-demo-infra/keycloak-oauth.yaml"
+          ]
+        ],
+        "expected_path_count": 1,
+        "expected_paths": [
+          "apps/bu-ist-demo-infra/keycloak-oauth.yaml"
+        ],
+        "optional_paths": [],
+        "path_count": 0,
+        "paths": []
+      },
+      "id": "hub.argocd_apps",
+      "next_action": "Add Argo CD application manifests for the hub after its hosted-cluster, hub-wide component, and local-cluster values are present, and reference the correct clusters.",
+      "reason": "None of the 1 required file exist in main under apps/bu-ist-demo-infra. Missing: apps/bu-ist-demo-infra/keycloak-oauth.yaml. File contents are not read.",
+      "scope": "hub",
+      "severity": "blocking",
+      "source": {
+        "path": "apps/bu-ist-demo-infra",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "missing"
+    },
+    {
+      "check": "Hub Pure storage realm",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "realm": {
+          "s3_endpoint": "s3.bu-ist-demo.int.massopen.cloud",
+          "subnet_prefix": "10.9.15.0/24",
+          "subnet_vlan": 2321
+        }
+      },
+      "id": "hub.pure_storage_realm",
+      "next_action": null,
+      "reason": "The bu-ist-demo-infra Pure storage realm reports subnet_vlan, subnet_prefix and s3_endpoint.",
+      "scope": "hub",
+      "severity": "info",
+      "source": {
+        "path": "ansible/group_vars/all/realms.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/everpure-moc"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Hub moc-aws OIDC cluster",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {},
+      "id": "hub.moc_aws_oidc_cluster",
+      "next_action": null,
+      "reason": "The moc-aws OIDC cluster entry for bu-ist-demo-infra is present.",
+      "scope": "hub",
+      "severity": "info",
+      "source": {
+        "path": "main.tf",
+        "ref": "main",
+        "repository": "CCI-MOC/moc-aws"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Hub moc-aws cert-manager policy",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "block": "\n    \"cert_manager_policy_bu_ist_demo_infra\" = {\n      cluster_subdomain = \"bu-ist-demo.int.massopen.cloud\"\n      policy_name = \"cert-manager-bu-ist-demo-infra\""
+      },
+      "id": "hub.moc_aws_cert_manager_policy",
+      "next_action": null,
+      "reason": "The cert-manager policy entry cert_manager_policies names bu-ist-demo-infra in policy_name or cluster_subdomain.",
+      "scope": "hub",
+      "severity": "info",
+      "source": {
+        "path": "cert-manager-policies.tf",
+        "ref": "main",
+        "repository": "CCI-MOC/moc-aws"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Hub hosted-cluster secret prefix",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {},
+      "id": "hub.moc_aws_hosted_secret_prefix",
+      "next_action": null,
+      "reason": "The hub can write hosted-cluster secrets at cluster/bu-ist-demo-infra/hostedcluster/.",
+      "scope": "hub",
+      "severity": "info",
+      "source": {
+        "path": "main.tf",
+        "ref": "main",
+        "repository": "CCI-MOC/moc-aws"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "bu-ist-demo-workload0 host inventory",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "hosts": [
+          {
+            "ansible_group": "compute",
+            "bm_management": "ipmi",
+            "bmc_addr": null,
+            "boot_image_url": "http://10.2.0.82/boot/discovery.iso",
+            "name": "compute-0",
+            "node_name": "MOC-R4PAC10U31-S1B"
+          }
+        ]
+      },
+      "id": "workload.inventory",
+      "next_action": null,
+      "reason": "The inventory contains a bu-ist-demo-workload0 group with 1 hosts.",
+      "scope": "workload",
+      "severity": "info",
+      "source": {
+        "path": "infra/inventory/00hosts.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-infra"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "bu-ist-demo-workload0 boot image",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "boot_image_exempt_groups": [],
+        "check_rule": "The workload boot-image filename may contain the workload name `bu-ist-demo-workload0`, its oac-shortened name, the parent hub name `bu-ist-demo-infra`, or the hub's oac-shortened name. Unrecognized names are advisory because naming is not consistent across environments; generic `discovery.iso` remains a gap.",
+        "generic_discovery_iso": true
+      },
+      "id": "workload.boot_image",
+      "next_action": "Generate and publish the parent hub's agent discovery ISO, then replace the generic boot_image_url for every host in the workload cluster group.",
+      "reason": "A boot image URL is present, but the workload is still on the generic discovery.iso rather than the expected `bu-ist-demo-infra-agent-discovery.iso`.",
+      "scope": "workload",
+      "severity": "blocking",
+      "source": {
+        "path": "infra/inventory/00hosts.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-infra"
+      },
+      "state": "partial"
+    },
+    {
+      "check": "bu-ist-demo-workload0 update-agents inputs",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "agent_label_hosts": [
+          {
+            "bm_management": "ipmi",
+            "documented_mac_addr": null,
+            "documented_resource_class": "bu-ist-demo-worker",
+            "host": "compute-0",
+            "mac_addr": "00:11:22:33:44:55",
+            "node_name": "MOC-R4PAC10U31-S1B",
+            "resource_class": "bu-ist-demo-worker"
+          }
+        ],
+        "missing_variables": {},
+        "openstack_hosts_skipped": 0,
+        "resource_class_documentation_path": "docs/hardware-and-network-configuration.md",
+        "resource_class_mismatches": []
+      },
+      "id": "workload.agent_labels_inputs",
+      "next_action": null,
+      "reason": "Every non-openstack host has the mac_addr and resource_class inputs required by infra/update-agents.yaml.",
+      "scope": "workload",
+      "severity": "info",
+      "source": {
+        "path": "infra/update-agents.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-infra"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Workload hosted-cluster values",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "accepted_path_groups": [
+          [
+            "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml"
+          ]
+        ],
+        "expected_path_count": 1,
+        "expected_paths": [
+          "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml"
+        ],
+        "optional_paths": [],
+        "path_count": 0,
+        "paths": []
+      },
+      "id": "workload.hosted_cluster_values",
+      "next_action": "Create the missing hosted-cluster values file from the closest existing environment; set the cluster name, parent hub, networking, and node pools before adding components.",
+      "reason": "None of the 1 required file exist in main under hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0. Missing: hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml. File contents are not read.",
+      "scope": "workload",
+      "severity": "blocking",
+      "source": {
+        "path": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "missing"
+    },
+    {
+      "check": "Workload component values",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "accepted_path_groups": [],
+        "expected_path_count": 0,
+        "expected_paths": [],
+        "optional_paths": [],
+        "path_count": 0,
+        "paths": []
+      },
+      "id": "workload.component_values",
+      "next_action": "Create the workload component-values directory, starting with hcp-config.yaml and only the shared components this workload needs.",
+      "reason": "No files exist in main under values/bu-ist-demo-infra/bu-ist-demo-workload0; at least 1 is required. File contents are not read.",
+      "scope": "workload",
+      "severity": "blocking",
+      "source": {
+        "path": "values/bu-ist-demo-infra/bu-ist-demo-workload0",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "missing"
+    },
+    {
+      "check": "Workload API address network",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "error": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml is absent or unavailable."
+      },
+      "id": "workload.api_address_network",
+      "next_action": null,
+      "reason": "Blocked until Workload hosted-cluster values is complete.",
+      "scope": "workload",
+      "severity": "advisory",
+      "source": {
+        "path": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "blocked"
+    },
+    {
+      "check": "Workload ingress address network",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "error": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml is absent or unavailable."
+      },
+      "id": "workload.ingress_address_network",
+      "next_action": null,
+      "reason": "Blocked until Workload hosted-cluster values is complete.",
+      "scope": "workload",
+      "severity": "advisory",
+      "source": {
+        "path": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "blocked"
+    },
+    {
+      "check": "Workload DNS base domain",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "error": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml is absent or unavailable."
+      },
+      "id": "workload.dns_base_domain",
+      "next_action": null,
+      "reason": "Blocked until Workload hosted-cluster values is complete.",
+      "scope": "workload",
+      "severity": "advisory",
+      "source": {
+        "path": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "blocked"
+    },
+    {
+      "check": "Workload node-pool host capacity",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "error": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml is absent or unavailable."
+      },
+      "id": "workload.node_pool_hosts",
+      "next_action": null,
+      "reason": "Blocked until Workload hosted-cluster values is complete.",
+      "scope": "workload",
+      "severity": "advisory",
+      "source": {
+        "path": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "blocked"
+    },
+    {
+      "check": "Workload GPU feature support",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "error": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml is absent or unavailable."
+      },
+      "id": "workload.gpu_without_hosts",
+      "next_action": null,
+      "reason": "Blocked until Workload hosted-cluster values is complete.",
+      "scope": "workload",
+      "severity": "advisory",
+      "source": {
+        "path": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "blocked"
+    },
+    {
+      "check": "Workload address uniqueness",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "address_rows": []
+      },
+      "id": "workload.address_uniqueness",
+      "next_action": null,
+      "reason": "No workload address is used by another cluster.",
+      "scope": "workload",
+      "severity": "info",
+      "source": {
+        "path": "hosted-clusters/",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Workload internal address duplicates",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "error": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml could not be parsed or is unavailable, so duplicate addresses inside this workload could not be checked."
+      },
+      "id": "workload.address_internal_duplicates",
+      "next_action": null,
+      "reason": "Blocked until Workload hosted-cluster values is complete.",
+      "scope": "workload",
+      "severity": "advisory",
+      "source": {
+        "path": "hosted-clusters/bu-ist-demo-infra/bu-ist-demo-workload0/values.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/oac-apps"
+      },
+      "state": "blocked"
+    },
+    {
+      "check": "Workload Pure storage realm",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "realm": {
+          "s3_endpoint": "s3.bu-ist-demo-workload0.hcp.bu-ist-demo.int.massopen.cloud",
+          "subnet_prefix": "10.20.28.0/24",
+          "subnet_vlan": 2322
+        }
+      },
+      "id": "workload.pure_storage_realm",
+      "next_action": null,
+      "reason": "The bu-ist-demo-workload0 Pure storage realm reports subnet_vlan, subnet_prefix and s3_endpoint.",
+      "scope": "workload",
+      "severity": "info",
+      "source": {
+        "path": "ansible/group_vars/all/realms.yaml",
+        "ref": "main",
+        "repository": "CCI-MOC/everpure-moc"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Workload moc-aws OIDC cluster",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {},
+      "id": "workload.moc_aws_oidc_cluster",
+      "next_action": null,
+      "reason": "The moc-aws OIDC cluster entry for bu-ist-demo-workload0 is present.",
+      "scope": "workload",
+      "severity": "info",
+      "source": {
+        "path": "main.tf",
+        "ref": "main",
+        "repository": "CCI-MOC/moc-aws"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "Workload moc-aws cert-manager policy",
+      "cluster": "bu-ist-demo-workload0",
+      "evidence": {
+        "block": "\n      cluster_subdomain = \"bu-ist-demo-workload0.hcp.bu-ist-demo.int.massopen.cloud\"\n      policy_name = \"cert-manager-bu-ist-demo-workload0\""
+      },
+      "id": "workload.moc_aws_cert_manager_policy",
+      "next_action": null,
+      "reason": "The cert-manager policy entry cert_manager_policy_bu_ist_demo_workload0 names bu-ist-demo-workload0 in policy_name or cluster_subdomain.",
+      "scope": "workload",
+      "severity": "info",
+      "source": {
+        "path": "cert-manager-policies.tf",
+        "ref": "main",
+        "repository": "CCI-MOC/moc-aws"
+      },
+      "state": "declared_in_main"
+    },
+    {
+      "check": "MOC issue",
+      "cluster": "bu-ist-demo-infra",
+      "evidence": {
+        "state": {
+          "confidence": "exact",
+          "provenance": {
+            "path": "issues/666",
+            "ref": "main",
+            "repository": "CCI-MOC/MOC-issues"
+          },
+          "value": "open"
+        },
+        "title": {
+          "confidence": "exact",
+          "provenance": {
+            "path": "issues/666",
+            "ref": "main",
+            "repository": "CCI-MOC/MOC-issues"
+          },
+          "value": "RH HW Request - IS&T Tester cluster"
+        },
+        "url": {
+          "confidence": "exact",
+          "provenance": {
+            "path": "issues/666",
+            "ref": "main",
+            "repository": "CCI-MOC/MOC-issues"
+          },
+          "value": "https://github.com/CCI-MOC/MOC-issues/issues/666"
+        }
+      },
+      "id": "request.issue",
+      "next_action": null,
+      "reason": "Issue #666 is open and records the environment request.",
+      "scope": "environment",
+      "severity": "info",
+      "source": {
+        "path": "issues/666",
+        "ref": "main",
+        "repository": "CCI-MOC/MOC-issues"
+      },
+      "state": "requested"
+    }
+  ],
+  "generated_at": "2026-11-16T12:34:56Z",
   "history_links": [
     {
       "path": "infra/inventory/00hosts.yaml",
@@ -2015,6 +2847,7 @@
   "pull_requests_skip_reason": "skipped because this run is unauthenticated; use --prs to inspect them",
   "pull_requests_skipped": true,
   "rate_limited": false,
+  "schema": "moc-env/v1",
   "scope": "environment",
   "summary": {
     "advisory_count": 6,
