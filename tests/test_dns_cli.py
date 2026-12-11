@@ -17,6 +17,7 @@ from moc_env import cli
 from moc_env.github import GitHubError, RateLimitError
 from moc_env.registry import EnvironmentRegistry
 from moc_env.repositories import MOC_DNS_REPOSITORY, OAC_APPS_REPOSITORY, OAC_INFRA_REPOSITORY
+from moc_env.text_table import render_text_table
 
 from test_dns_check import FakeDig, FakeSystem, a_records, answer, ok
 from test_findings import SCHEMA_FILE, validate
@@ -137,11 +138,19 @@ class DnsCheckCommandTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("DNS check: ex (view: internal (forced))", out)
         self.assertIn("Results reflect this machine's resolver at 2026-12-10T15:04:05Z.", out)
-        for header in ("Cluster", "Name", "Expected", "Resolved", "Authoritative", "Result"):
+        for header in ("Name", "Expected", "Resolved", "Authoritative", "Result"):
             self.assertIn(header, out)
+        self.assertNotIn("Cluster", out)
+        self.assertIn("\nex-infra\n", out)
         self.assertIn("api-external-ex-wl0.hcp.example.test", out)
         self.assertIn("*.apps.hub.example.test", out)
         self.assertNotIn("not main", out)
+
+    def test_table_never_wraps_names(self):
+        name = "api-internal-a-very-long-cluster-name.hcp-int.example.test"
+        lines = render_text_table(["Name", "Result"], [[name, "matches"]], max_width=20, wrap=False)
+        self.assertEqual(len(lines), 3)
+        self.assertIn(name, lines[2])
 
     def test_auto_view_uses_the_canary(self):
         code, out, _ = self.run_cli("ex")

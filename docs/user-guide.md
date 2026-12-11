@@ -300,6 +300,13 @@ failure; with the internal view it is `missing` blocking. The hub `api` and
 both views. Override the canary per environment with `dns_canary: NAME` in the
 configuration file.
 
+As of 2026-12, MOC publishes its internal names (`api-int`, `hcp-int`) in public
+DNS with private addresses, so the canary resolves from anywhere and `--view
+auto` always reports `internal`. That is the strict mode, so no failure is
+hidden. It also means a passing `dns-check` shows the names resolve, not that
+their addresses are reachable from where you run it: a private address off
+the VPN still fails to connect.
+
 **macOS note.** VPN split DNS on macOS uses scoped resolvers (`/etc/resolver/*`)
 that `dig` ignores; `dig` reads only `/etc/resolv.conf`. So resolution is judged
 by `getaddrinfo`, and `dig` is used only to explain a failure (the response code

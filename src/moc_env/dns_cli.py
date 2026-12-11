@@ -66,7 +66,7 @@ def ref_notes(refs: dict[str, str]) -> list[str]:
 
 
 def _cell(values: Any, empty: str = "-") -> str:
-    return ",".join(values) if values else empty
+    return ", ".join(values) if values else empty
 
 
 def render_text(environment: str, result: DnsCheckResult, generated_at: str, refs: dict[str, str],
@@ -77,12 +77,18 @@ def render_text(environment: str, result: DnsCheckResult, generated_at: str, ref
     if notes:
         lines.extend(f"{note}; a mismatch may be a pending change, not drift." for note in notes)
     lines.append("")
-    rows = [[row["cluster"], row["name"], _cell(row["expected"], "(any)"), _cell(row["resolved"]),
-             _cell(row["authoritative"]), row["result"]] for row in result.rows]
-    if rows:
-        append_text_table(lines, ["Cluster", "Name", "Expected", "Resolved", "Authoritative", "Result"],
-                          rows, max_width=width)
-    else:
+    clusters: dict[str, list[list[str]]] = {}
+    for row in result.rows:
+        clusters.setdefault(row["cluster"], []).append(
+            [row["name"], _cell(row["expected"], "(any)"), _cell(row["resolved"]),
+             _cell(row["authoritative"]), row["result"]])
+    # DNS names and addresses are unreadable when broken mid-token, so the
+    # table keeps natural widths and lets the terminal handle overflow.
+    for cluster, rows in clusters.items():
+        lines.append(cluster)
+        append_text_table(lines, ["Name", "Expected", "Resolved", "Authoritative", "Result"],
+                          rows, max_width=width, wrap=False)
+    if not clusters:
         lines.extend(["No DNS names are declared for this scope.", ""])
     lines.append(render_findings([item for item in result.findings if item.id != "dns.view"]).rstrip("\n"))
     return "\n".join(lines).rstrip() + "\n"
