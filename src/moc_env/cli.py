@@ -123,6 +123,14 @@ def _configure_charts(parser: argparse.ArgumentParser) -> None:
         metavar="NAME",
         help="Limit the overrides view to the named chart; repeatable",
     )
+    parser.add_argument(
+        "--details",
+        action="store_true",
+        help=(
+            "Add chart delivery and values layering details; requires "
+            "--view cluster with Markdown or JSON output"
+        ),
+    )
     add_format_argument(parser, ("text", "markdown", "json"))
     parser.add_argument(
         "--ref",
@@ -244,6 +252,15 @@ def _charts_handler(
         default="text",
         supported=("text", "json", "markdown"),
     )
+    if getattr(args, "details", False) and (
+        args.view != "cluster" or args.format not in ("markdown", "json")
+    ):
+        print(
+            "moc-env: --details is supported only with --view cluster and "
+            "--format markdown or json",
+            file=sys.stderr,
+        )
+        return 2
     repository_refs = parse_repository_refs(args)
     local_repositories: dict[str, str] = {}
     for local_repository in getattr(args, "local", []):
@@ -310,6 +327,7 @@ def _charts_handler(
         format=output_format,
         charts=args.chart,
         command=arguments or (),
+        details=getattr(args, "details", False),
     )
     exit_code = write_output(
         args, rendered, f"{output_format} chart inventory"

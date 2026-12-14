@@ -186,6 +186,44 @@ with an `exists` flag), and `value_files_resolved`. When resolution fails,
 {"chart": "metallb", "chart_path": "charts/metallb", "manifest": "applicationsets/templates/managed/all-managed-clusters.yaml", "value_files": [{"path": "values/example-infra/metallb.yaml", "exists": true}], "value_files_resolved": true}
 ```
 
+`--details` adds delivery and values-layering sections to the cluster view. It is
+valid only with `--view cluster` and `--format markdown` or `--format json`; any
+other view or text output exits `2`.
+
+```sh
+moc-env charts --view cluster --format markdown --details bu-ist-demo
+```
+
+For a workload cluster the first section names the ApplicationSets that deliver
+charts and the ordering declaration, if any:
+
+```markdown
+#### How charts reach this cluster
+
+1. The hub's `hosted-clusters` ApplicationSet creates the cluster from `hosted-clusters/example-infra/example-workload0/`.
+2. Placements match the cluster by its labels.
+3. ApplicationSet `managed-gpu` (placement `gpu-clusters`, feature label `massopen.cloud/feature-gpu`) delivers 2 charts.
+
+No ordering between charts is declared. Each chart is its own Application; they are applied in parallel and retried until their dependencies exist.
+```
+
+The second section applies each values file in order and counts how it differs
+from the defaults and earlier files:
+
+```markdown
+#### Values layering
+
+Files apply in the order shown; a later file overrides an earlier one.
+
+| Chart | Order | Values file | Sets | Changes | Adds | Restates |
+|---|---|---|---|---|---|---|
+| [metallb](https://github.com/CCI-MOC/oac-apps/tree/<sha>/charts/metallb) | 1 | [charts/metallb/values.yaml](https://github.com/CCI-MOC/oac-apps/blob/<sha>/charts/metallb/values.yaml) (chart defaults) | 8 | - | - | - |
+|  | 2 | [values/example-infra/metallb.yaml](https://github.com/CCI-MOC/oac-apps/blob/<sha>/values/example-infra/metallb.yaml) | 2 | 1 | 1 | 0 |
+```
+
+With JSON, each chart row gains `default_values` and every readable value file
+gains `sets`, `changed`, `added`, and `restated`.
+
 ## Live cluster verification
 
 ### `moc-env targets [ENVIRONMENT] [--template] [--format text|json]`

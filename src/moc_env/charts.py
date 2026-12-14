@@ -10,7 +10,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 import yaml
 
-from . import chart_overrides, feature_charts
+from . import chart_details, chart_overrides, feature_charts
 from .github import GitHubClient, GitHubError
 from .registry import RegistryError
 from .repositories import OAC_APPS_REPOSITORY
@@ -35,6 +35,22 @@ HOSTED_CLUSTERS_REASON = (
 )
 UNRESOLVED_REASON = "value files could not be resolved from {manifest}"
 NOT_HELM_REASON = "not a Helm chart source in {manifest}"
+NO_ORDERING = (
+    "No ordering between charts is declared. Each chart is its own Application; "
+    "they are applied in parallel and retried until their dependencies exist."
+)
+VALUES_ORDER_NOTE = (
+    "Files apply in the order shown; a later file overrides an earlier one."
+)
+VALUES_COLUMNS = (
+    "Chart",
+    "Order",
+    "Values file",
+    "Sets",
+    "Changes",
+    "Adds",
+    "Restates",
+)
 
 
 class ChartInventoryError(RuntimeError):
@@ -56,6 +72,7 @@ class ChartCluster:
         default_factory=dict
     )
     render_inputs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    hub: str = ""
 
 
 @dataclass(frozen=True)
@@ -99,6 +116,10 @@ class ChartInventory:
     commit_unknown: bool = False
     dirty: bool = False
     source_label: str | None = None
+    tree: Mapping[str, Any] = field(default_factory=dict, repr=False, compare=False)
+    read: Callable[[str], tuple[str | None, str | None]] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     @property
     def has_errors(self) -> bool:
@@ -572,14 +593,38 @@ def _chart_render_inputs(
     return inputs
 
 
-def _json_chart_rows(cluster: ChartCluster) -> list[dict[str, Any]]:
+def _json_chart_rows(
+    cluster: ChartCluster,
+    details: chart_details.ClusterDetails | None = None,
+) -> list[dict[str, Any]]:
     """Merge render inputs into copies of the shared rows, for JSON only."""
 
     rows: list[dict[str, Any]] = []
     for row in cluster.rows:
         chart = str(row.get("chart") or "")
+        render_input = cluster.render_inputs.get(chart, {})
         merged = dict(row)
-        merged.update(cluster.render_inputs.get(chart, {}))
+        merged.update(render_input)
+        values = details.values.get(chart) if details is not None else None
+        if values is not None:
+            merged["default_values"] = {
+                "path": values.defaults_path,
+                "exists": values.defaults_exists,
+                "values": values.defaults_values,
+            }
+            if values.resolved:
+                files: list[dict[str, Any]] = []
+                for index, item in enumerate(render_input.get("value_files") or ()):
+                    copied = dict(item)
+                    if index < len(values.files):
+                        layer = values.files[index]
+                        if layer.readable:
+                            copied["sets"] = layer.sets
+                            copied["changed"] = layer.changed
+                            copied["added"] = layer.added
+                            copied["restated"] = layer.restated
+                    files.append(copied)
+                merged["value_files"] = files
         rows.append(merged)
     return rows
 
@@ -978,6 +1023,7 @@ def collect_chart_inventory(
                     render_inputs=_chart_render_inputs(
                         tree, hub, hub, hub_rows, hub_sources
                     ),
+                    hub=hub,
                 )
             )
         placements, placement_error = feature_charts.load_placements(
@@ -1040,6 +1086,7 @@ def collect_chart_inventory(
                     render_inputs=_chart_render_inputs(
                         tree, hub, name, rows, workload_sources
                     ),
+                    hub=hub,
                 )
             )
 
@@ -1094,6 +1141,8 @@ def collect_chart_inventory(
         commit_unknown=commit_unknown,
         dirty=dirty,
         source_label=source_label,
+        tree=tree,
+        read=read,
     )
 
 
@@ -1776,7 +1825,146 @@ def markdown_table(
     return lines
 
 
-def _render_cluster_markdown(inventory: ChartInventory) -> str:
+def _details_report(inventory: ChartInventory) -> chart_details.ChartDetailsReport | None:
+    """Build the details report lazily, only when the caller asks for it."""
+
+    if inventory.read is None:
+        return None
+    return chart_details.build_report(
+        inventory.clusters, inventory.tree, inventory.read
+    )
+
+
+def _chart_count(count: int) -> str:
+    return f"{count} chart" if count == 1 else f"{count} charts"
+
+
+def _delivery_label(line: chart_details.DeliveryLine) -> str:
+    name = line.application_set
+    if line.source_kind == "Application" and line.manifest:
+        name = line.manifest.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    if line.source_kind in ("ApplicationSet", "Application"):
+        return f"{line.source_kind} `{name}`"
+    return f"Source `{name}`"
+
+
+def _delivery_section(
+    cluster: ChartCluster,
+    details: chart_details.ClusterDetails,
+    ordering_files: Sequence[str],
+    sha: str,
+) -> list[str]:
+    lines = ["#### How charts reach this cluster", ""]
+    if cluster.kind == "workload":
+        source = f"hosted-clusters/{details.hub}/{cluster.name}/"
+        lines.append(
+            "1. The hub's `hosted-clusters` ApplicationSet creates the cluster "
+            f"from `{source}`."
+        )
+        lines.append("2. Placements match the cluster by its labels.")
+        number = 3
+    else:
+        lines.append(
+            "1. The bootstrap Application renders the `applicationsets` chart."
+        )
+        number = 2
+    for line in details.delivery:
+        label = _delivery_label(line)
+        if cluster.kind == "workload":
+            placement = line.placement or "-"
+            feature = line.feature_label or "-"
+            lines.append(
+                f"{number}. {label} "
+                f"(placement `{placement}`, feature label `{feature}`) "
+                f"delivers {_chart_count(line.charts)}."
+            )
+        else:
+            text = f"{number}. {label} delivers {_chart_count(line.charts)}"
+            if line.manifest:
+                url = _github_path_url(line.manifest, sha)
+                text += f"; manifest: [{line.manifest}]({url})"
+            lines.append(text + ".")
+        number += 1
+    lines.append("")
+    if ordering_files:
+        files = ", ".join(f"`{path}`" for path in ordering_files)
+        lines.append(
+            f"Ordering directives are present in: {files}. "
+            "They are not interpreted here."
+        )
+    else:
+        lines.append(NO_ORDERING)
+    lines.append("")
+    return lines
+
+
+def _values_path_cell(path: str, exists: bool, sha: str) -> str:
+    if not exists:
+        return path
+    return f"[{path}]({_github_path_url(path, sha)})"
+
+
+def _values_layering_section(
+    cluster: ChartCluster,
+    details: chart_details.ClusterDetails,
+    sha: str,
+) -> list[str]:
+    rows: list[list[str]] = []
+    for row in cluster.rows:
+        chart = str(row.get("chart") or "")
+        values = details.values.get(chart)
+        if values is None:
+            continue
+        chart_cell = _markdown_chart_cell(chart, sha)
+        defaults = _values_path_cell(
+            values.defaults_path, values.defaults_exists, sha
+        )
+        defaults += " (chart defaults)"
+        default_sets = (
+            "-" if values.defaults_values is None else str(values.defaults_values)
+        )
+        rows.append([chart_cell, "1", defaults, default_sets, "-", "-", "-"])
+        if not values.resolved:
+            rows.append(
+                [
+                    "",
+                    "2",
+                    values.reason or "value files could not be resolved",
+                    "-",
+                    "-",
+                    "-",
+                    "-",
+                ]
+            )
+            continue
+        for number, file in enumerate(values.files, start=2):
+            cell = _values_path_cell(file.path, file.exists, sha)
+            if not file.exists:
+                cell += " (not present)"
+                counts = ["-", "-", "-", "-"]
+            elif not file.readable:
+                cell += " (could not be read)"
+                counts = ["-", "-", "-", "-"]
+            else:
+                counts = [
+                    "-" if value is None else str(value)
+                    for value in (
+                        file.sets,
+                        file.changed,
+                        file.added,
+                        file.restated,
+                    )
+                ]
+            rows.append(["", str(number), cell, *counts])
+    lines = ["#### Values layering", "", VALUES_ORDER_NOTE, ""]
+    lines.extend(markdown_table(list(VALUES_COLUMNS), rows))
+    return lines
+
+
+def _render_cluster_markdown(
+    inventory: ChartInventory,
+    details: chart_details.ChartDetailsReport | None = None,
+) -> str:
     if not inventory.clusters and inventory.hidden_clusters:
         return _no_deployment_clusters_line(inventory) + "\n"
     lines: list[str] = []
@@ -1801,6 +1989,24 @@ def _render_cluster_markdown(inventory: ChartInventory) -> str:
                     ],
                 )
             )
+            cluster_details = (
+                details.clusters.get(cluster.name) if details is not None else None
+            )
+            if cluster_details is not None:
+                lines.append("")
+                lines.extend(
+                    _delivery_section(
+                        cluster,
+                        cluster_details,
+                        details.ordering_files if details is not None else (),
+                        inventory.sha,
+                    )
+                )
+                lines.extend(
+                    _values_layering_section(
+                        cluster, cluster_details, inventory.sha
+                    )
+                )
         lines.append("")
     if inventory.unrecognized:
         lines.append(_unrecognized_line(inventory))
@@ -1908,9 +2114,15 @@ def render_chart_inventory(
     format: str = "text",
     charts: Sequence[str] = (),
     command: Sequence[str] = (),
+    details: bool = False,
 ) -> str:
     """Render a chart inventory in the requested view and format."""
 
+    details_report = (
+        _details_report(inventory)
+        if details and view == "cluster"
+        else None
+    )
     if view == "summary":
         if format == "json":
             return _render_summary_json(inventory)
@@ -1929,7 +2141,14 @@ def render_chart_inventory(
             entry: dict[str, Any] = {
                 "type": cluster.kind,
                 "environment": cluster.environment,
-                "charts": _json_chart_rows(cluster),
+                "charts": _json_chart_rows(
+                    cluster,
+                    (
+                        details_report.clusters.get(cluster.name)
+                        if details_report is not None
+                        else None
+                    ),
+                ),
             }
             if cluster.error:
                 entry["error"] = cluster.error
@@ -1953,5 +2172,5 @@ def render_chart_inventory(
         }
         return json.dumps(document, indent=2) + "\n"
     if format == "markdown":
-        return _render_cluster_markdown(inventory)
+        return _render_cluster_markdown(inventory, details_report)
     return _render_cluster_text(inventory)
