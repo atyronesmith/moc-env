@@ -420,15 +420,59 @@ def _row(
     }
 
 
+def _first_existing_layer(
+    tree: Mapping[str, Any],
+    layers: Sequence[feature_charts.ValueFileLayer],
+    *,
+    cluster_level: bool,
+) -> str | None:
+    """Return the first listed file in one layer that exists in the tree."""
+
+    for layer in layers:
+        if layer.cluster_level == cluster_level and layer.path in tree:
+            return layer.path
+    return None
+
+
 def _value_file_paths(
-    rows: Sequence[dict[str, Any]], hub: str, cluster: str
+    rows: Sequence[dict[str, Any]],
+    hub: str,
+    cluster: str,
+    *,
+    tree: Mapping[str, Any] | None = None,
+    sources: Mapping[str, ChartManifest] | None = None,
 ) -> dict[str, tuple[str | None, str | None]]:
-    """Retain exact values paths outside the shared chart-row dictionaries."""
+    """Retain exact values paths outside the shared chart-row dictionaries.
+
+    Workload rows pass the per-chart manifests, so the paths follow the
+    ApplicationSet's ``valueFiles`` in order; callers without sources keep the
+    conventional hub and cluster paths.
+    """
 
     paths: dict[str, tuple[str | None, str | None]] = {}
     for row in rows:
         chart = str(row.get("chart") or "")
         if not chart:
+            continue
+        if tree is not None and sources is not None:
+            source = sources.get(chart)
+            layers = feature_charts.resolve_workload_value_files(
+                source.value_files if source is not None else (),
+                hub,
+                cluster,
+                chart,
+            )
+            paths.setdefault(
+                chart,
+                (
+                    _first_existing_layer(
+                        tree, layers, cluster_level=False
+                    ),
+                    _first_existing_layer(
+                        tree, layers, cluster_level=True
+                    ),
+                ),
+            )
             continue
         hub_path = f"values/{hub}/{chart}.yaml"
         cluster_path = f"values/{hub}/{cluster}/{chart}.yaml"
@@ -986,7 +1030,13 @@ def collect_chart_inventory(
                     error=error,
                     override_charts=override_charts,
                     not_compared=not_compared,
-                    value_file_paths=_value_file_paths(rows, hub, name),
+                    value_file_paths=_value_file_paths(
+                        rows,
+                        hub,
+                        name,
+                        tree=tree,
+                        sources=workload_sources,
+                    ),
                     render_inputs=_chart_render_inputs(
                         tree, hub, name, rows, workload_sources
                     ),

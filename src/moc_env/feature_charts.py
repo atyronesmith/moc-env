@@ -217,6 +217,56 @@ def resolve_value_file(
     return value.lstrip("/")
 
 
+@dataclass(frozen=True)
+class ValueFileLayer:
+    """One values file applied to a workload, in Helm's layering order."""
+
+    path: str
+    cluster_level: bool
+
+
+_CLUSTER_NAME_ENTRY = re.compile(r"\{\{\s*name\s*\}\}")
+
+
+def _names_workload(entry: str) -> bool:
+    """Whether a valueFiles entry expands to one workload's own values."""
+
+    return (
+        "{{`{{name}}`}}" in entry
+        or _CLUSTER_NAME_ENTRY.search(entry) is not None
+    )
+
+
+def resolve_workload_value_files(
+    value_files: tuple[str, ...], hub: str, workload: str, chart: str
+) -> tuple[ValueFileLayer, ...]:
+    """Resolve an ApplicationSet's valueFiles into hub and cluster layers.
+
+    Entries keep manifest order. An entry is cluster-level when it names the
+    workload through the cluster-name placeholder; every other entry is
+    hub-level. With no entries, or an entry that cannot be resolved, the two
+    conventional paths stand in, in hub-then-cluster order.
+    """
+
+    resolved: list[ValueFileLayer] = []
+    for entry in value_files:
+        path = resolve_value_file(entry, hub, workload, chart)
+        if path is None:
+            resolved = []
+            break
+        resolved.append(
+            ValueFileLayer(path, cluster_level=_names_workload(entry))
+        )
+    if not resolved:
+        return (
+            ValueFileLayer(f"values/{hub}/{chart}.yaml", cluster_level=False),
+            ValueFileLayer(
+                f"values/{hub}/{workload}/{chart}.yaml", cluster_level=True
+            ),
+        )
+    return tuple(resolved)
+
+
 def parse_application_set(
     text: str, name: str = "", manifest_path: str = ""
 ) -> ApplicationSet:
@@ -634,6 +684,8 @@ def workload_chart_rows(
     labels, the ApplicationSet and placement that selected it, the feature
     label that drives the placement, whether hub and cluster values files
     exist, and any required values still unmet after merging those files.
+    Values files follow the deploying ApplicationSet's ``valueFiles`` in
+    manifest order, falling back to the conventional hub and cluster paths.
     """
 
     matched = matched_placement_names(placements, labels)
@@ -670,21 +722,37 @@ def workload_chart_rows(
             seen.add(chart)
             hub_path = f"values/{hub}/{chart}.yaml"
             cluster_path = f"values/{hub}/{workload}/{chart}.yaml"
+            layers = resolve_workload_value_files(
+                application_set.value_files, hub, workload, chart
+            )
+            values_paths = (
+                f"charts/{chart}/values.yaml",
+                *(layer.path for layer in layers),
+            )
+            if is_component:
+                hub_values_file = any(
+                    not layer.cluster_level
+                    and layer.path.startswith("values/")
+                    and layer.path in tree
+                    for layer in layers
+                )
+                cluster_values_file = any(
+                    layer.cluster_level
+                    and layer.path.startswith("values/")
+                    and layer.path in tree
+                    for layer in layers
+                )
+            else:
+                hub_values_file = hub_path in tree
+                cluster_values_file = cluster_path in tree
             unmet: list[str] = []
-            defaults: dict[str, Any] = {}
-            hub_values: dict[str, Any] = {}
-            cluster_values: dict[str, Any] = {}
             merged: dict[str, Any] = {}
             if is_component:
-                defaults = read_values_file(
-                    tree, f"charts/{chart}/values.yaml", read_text
-                )
-                hub_values = read_values_file(tree, hub_path, read_text)
-                cluster_values = read_values_file(
-                    tree, cluster_path, read_text
-                )
                 merged = merge_value_layers(
-                    defaults, hub_values, cluster_values
+                    *(
+                        read_values_file(tree, path, read_text)
+                        for path in values_paths
+                    )
                 )
                 required: list[str] = []
                 for template_path in sorted(
@@ -702,19 +770,11 @@ def workload_chart_rows(
                     "application_set": application_set.name,
                     "placement": generator.placement,
                     "feature_label": feature_label,
-                    "hub_values_file": hub_path in tree,
-                    "cluster_values_file": cluster_path in tree,
+                    "hub_values_file": hub_values_file,
+                    "cluster_values_file": cluster_values_file,
                     "unmet_required_values": unmet,
                     "component": is_component,
-                    "enabled": chart_enabled(
-                        tree,
-                        (
-                            f"charts/{chart}/values.yaml",
-                            hub_path,
-                            cluster_path,
-                        ),
-                        read_text,
-                    ),
+                    "enabled": chart_enabled(tree, values_paths, read_text),
                 }
             )
     return rows
