@@ -125,8 +125,11 @@ class DigResolverTest(unittest.TestCase):
 
     def test_bad_input_never_runs(self) -> None:
         run = FakeRun()
-        with self.assertRaises(ValueError):
-            DigResolver("dig", 3, run).query("x.example.test", "AXFR", None)
+        for name, rtype, server in (("x.example.test", "AXFR", None), ("x.example.test", "A", "-f"),
+                                    ("*.example.test", "A", None), ("ns_1.example.test", "A", None)):
+            answer = DigResolver("dig", 3, run).query(name, rtype, server)
+            self.assertEqual((answer.rcode, answer.server), ("ERROR", server or "default"), (name, rtype, server))
+            self.assertIn("not queried", answer.detail or "")
         self.assertEqual(run.calls, [])
 
     def test_version(self) -> None:

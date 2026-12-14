@@ -112,8 +112,13 @@ class DigResolver:
         self.dig, self.timeout, self._run = dig, timeout, run
 
     def query(self, name: str, rtype: str, server: str | None, recurse: bool = True) -> DigAnswer:
-        argv = dig_argv(self.dig, name, rtype, server, recurse, self.timeout)
         label = server or "default"
+        try:
+            argv = dig_argv(self.dig, name, rtype, server, recurse, self.timeout)
+        except ValueError as exc:
+            # A live answer can name a server or zone this module cannot pass to
+            # dig; report it as evidence instead of aborting the whole run.
+            return DigAnswer("ERROR", server=label, detail=f"not queried: {exc}")
         try:
             completed = self._run(argv, capture_output=True, text=True, timeout=self.timeout + 2, check=False)
         except subprocess.TimeoutExpired:

@@ -179,6 +179,28 @@ class ClassifyAuthoritativeTest(unittest.TestCase):
             answer("NOERROR", [], False, "ns1.example.test")]})
         self.assertEqual(no_aa[:2], ("unknown", "advisory"))
 
+    def test_cname_answer_is_advisory_not_a_mismatch(self) -> None:
+        alias = [answer("NOERROR", [("api.hub.example.test", "CNAME", "lb.example.test")], True, "ns1.example.test")]
+        only_aliases = authoritative_case({server: alias for server in NS})
+        self.assertEqual(only_aliases[:2], ("unknown", "advisory"))
+        self.assertIn("a CNAME to lb.example.test", only_aliases[2])
+        self.assertIsNone(only_aliases[3])
+        self.assertEqual([item.state for item in only_aliases[4]], ["cname", "cname"])
+        # one server matching and one publishing a CNAME cannot be fully compared
+        mixed = authoritative_case({"ns1.example.test": good("ns1.example.test", "192.0.2.10"),
+                                    "ns2.example.test": alias})
+        self.assertEqual(mixed[:2], ("partial", "advisory"))
+        self.assertIn("ns2.example.test", mixed[2])
+        # a differing server still wins over an alias
+        differing = authoritative_case({"ns1.example.test": good("ns1.example.test", "192.0.2.99"),
+                                        "ns2.example.test": alias})
+        self.assertEqual(differing[:2], ("value_mismatch", "blocking"))
+        # an alias next to an unreachable server still explains both
+        unreachable = authoritative_case({"ns1.example.test": alias,
+                                          "ns2.example.test": [answer("REFUSED", server="ns2.example.test")]})
+        self.assertEqual(unreachable[:2], ("unknown", "advisory"))
+        self.assertIn("ns1.example.test", unreachable[2])
+
 
 class ClassifyDelegationTest(unittest.TestCase):
     def check(self, answer_, nameservers=("ns1.example.test", "ns2.example.test"), view="internal", zone_view="any"):
@@ -332,6 +354,20 @@ class RunTest(unittest.TestCase):
         system = FakeSystem({item.name: ok("192.0.2.10") for item in items})
         result = self.run_check(items, system, FakeDig(), [delegation], requested_view="internal")
         self.assertFalse([f for f in result.findings if f.id.endswith(".authoritative")])
+
+    def test_cname_published_name_is_not_blocking(self) -> None:
+        delegation = DelegationExpectation("hcp.example.test", tuple(NS), {"repository": "org/dns", "path": "p", "field": "f"})
+        name = "api-external-wl0.hcp.example.test"
+        dig = FakeDig({
+            ("hcp.example.test", "NS", None): answer("NOERROR", [("hcp.example.test", "NS", "ns1.example.test")], False),
+            (name, "A", "ns1.example.test"): answer("NOERROR", [(name, "CNAME", "lb.example.test")], True)})
+        item = expectation(name=name, expected=("203.0.113.5",), cluster="wl0", scope="workload")
+        result = self.run_check([item], FakeSystem({name: ok("203.0.113.5")}), dig, [delegation],
+                                requested_view="internal")
+        auth = next(f for f in result.findings if f.id.endswith(".authoritative"))
+        self.assertEqual((auth.state, auth.severity), ("unknown", "advisory"))
+        self.assertEqual(auth.evidence["servers"][0]["state"], "cname")
+        self.assertEqual(result.rows[0]["result"], "unknown")
 
     def test_unresolved_row_columns(self) -> None:
         result = self.run_check(hub_items()[:1], FakeSystem(), FakeDig(), requested_view="internal")

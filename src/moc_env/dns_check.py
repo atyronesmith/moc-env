@@ -10,6 +10,7 @@ import secrets
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from ipaddress import ip_address
 from typing import Any
 
 from .dns_expected import DelegationExpectation, Expectation, attach_delegated_zone
@@ -106,10 +107,18 @@ def _servers(answer: DigAnswer) -> list[str]:
     return sorted({data.lower() for owner, kind, data in answer.records if kind == "NS"})
 
 
+def _address(value: str) -> str:
+    """dig text as a canonical address, so `2001:DB8:0::1` and `2001:db8::1` compare equal."""
+    try:
+        return str(ip_address(value))
+    except ValueError:
+        return value
+
+
 @dataclass(frozen=True)
 class ServerResult:
     server: str
-    state: str                      # "match" | "differs" | "nxdomain" | "unavailable"
+    state: str                      # "match" | "differs" | "nxdomain" | "cname" | "unavailable"
     addresses: tuple[str, ...]
     rcode: str
     detail: str
@@ -123,8 +132,10 @@ def classify_authoritative(expectation: Expectation, answers: dict[str, list[Dig
     label = "the zonefile" if zonefile else "the declaration"
     results: list[ServerResult] = []
     for server, parts in sorted(answers.items()):
-        addresses = tuple(sorted({data for answer in parts for owner, kind, data in answer.records
+        addresses = tuple(sorted({_address(data) for answer in parts for owner, kind, data in answer.records
                                   if kind in ("A", "AAAA")}))
+        aliases = tuple(sorted({data for answer in parts for owner, kind, data in answer.records
+                                if kind == "CNAME"}))
         first = parts[0]
         failed = next((answer for answer in parts if answer.rcode not in ("NOERROR", "NXDOMAIN")), None)
         if failed is not None:
@@ -133,6 +144,10 @@ def classify_authoritative(expectation: Expectation, answers: dict[str, list[Dig
             results.append(ServerResult(server, "unavailable", addresses, first.rcode, "answered without the authoritative flag"))
         elif first.rcode == "NXDOMAIN":
             results.append(ServerResult(server, "nxdomain", (), "NXDOMAIN", "NXDOMAIN"))
+        elif not addresses and aliases:
+            # A CNAME is a legitimate publication; an authoritative server returns
+            # only the alias, so its target's address is left to the resolver.
+            results.append(ServerResult(server, "cname", (), "NOERROR", f"answers a CNAME to {', '.join(aliases)}"))
         elif set(addresses) == wanted:
             results.append(ServerResult(server, "match", addresses, "NOERROR", "matches"))
         else:
@@ -142,6 +157,7 @@ def classify_authoritative(expectation: Expectation, answers: dict[str, list[Dig
     declared = ", ".join(sorted(wanted))
     differing = [item for item in results if item.state in ("differs", "nxdomain")]
     unavailable = [item for item in results if item.state == "unavailable"]
+    aliased = [item for item in results if item.state == "cname"]
     matching = [item for item in results if item.state == "match"]
     if differing:
         state = "missing" if all(item.state == "nxdomain" for item in differing) else "value_mismatch"
@@ -153,12 +169,18 @@ def classify_authoritative(expectation: Expectation, answers: dict[str, list[Dig
                   else f"Check the publisher of {name} (the hosted cluster's DNS records) and the {expectation.zone} "
                        f"zone on {servers}")
         return (state, "blocking", f"{name}: {label} gives {declared} but {names} ({cause})", action, results)
-    if matching and not unavailable:
+    if matching and not unavailable and not aliased:
         return "matches", "info", f"{name}: every name server answers {declared}, as {label} gives", None, results
     if matching:
-        names = ", ".join(item.server for item in unavailable)
+        names = ", ".join(item.server for item in (*unavailable, *aliased))
         return ("partial", "advisory",
                 f"{name}: {len(matching)} of {len(results)} name servers match {label}; {names} could not be compared", None, results)
+    if aliased:
+        # The zone publishes an alias instead of the declared address. Resolution
+        # follows it, so this is advisory: the address itself was not compared.
+        names = "; ".join(f"{item.server} {item.detail}" for item in (*aliased, *unavailable))
+        return ("unknown", "advisory",
+                f"{name}: {label} gives {declared}, but {names}; the address was not compared", None, results)
     unreachable = any(item.rcode in ("TIMEOUT", "ERROR") for item in unavailable)
     names = ", ".join(f"{item.server} ({item.detail})" for item in unavailable)
     return ("unreachable" if unreachable else "unknown", "advisory",

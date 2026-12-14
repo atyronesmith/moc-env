@@ -24,6 +24,7 @@ from .zonefile import zone_records
 
 CHECK = "DNS resolution"
 ADDRESS_TYPES = ("A", "AAAA")
+VIEW_STRICTNESS = {"internal": 0, "any": 1, "external": 2}
 
 
 @dataclass(frozen=True)
@@ -301,6 +302,26 @@ def attach_delegated_zone(expectation: Expectation, zones: Sequence[str]) -> Exp
                    zone_origin="delegated")
 
 
+def _merge_duplicates(expectations: Sequence[Expectation]) -> tuple[Expectation, ...]:
+    """One expectation per cluster and name; repeated declarations union their addresses.
+
+    A name can be declared more than once (two `dns.records` entries, or a record
+    that repeats a generated name). Findings are keyed by cluster and name, so
+    duplicates would otherwise give two findings the same id. The stricter view
+    wins, so a repeated name is still judged where it is visible.
+    """
+    merged: dict[tuple[str, str], Expectation] = {}
+    for item in expectations:
+        key = (item.cluster, item.name)
+        current = merged.get(key)
+        if current is None:
+            merged[key] = item
+            continue
+        view = current.view if VIEW_STRICTNESS[current.view] >= VIEW_STRICTNESS[item.view] else item.view
+        merged[key] = replace(current, expected=tuple(sorted({*current.expected, *item.expected})), view=view)
+    return tuple(merged.values())
+
+
 def build_expectations(inputs: DnsInputs, scopes: tuple[str, ...] = ("hub", "workload")) -> ExpectationSet:
     """Expectations and `unknown` findings for the requested scopes, sorted by cluster and name."""
     parts = []
@@ -308,8 +329,8 @@ def build_expectations(inputs: DnsInputs, scopes: tuple[str, ...] = ("hub", "wor
         parts.append(hub_expectations(inputs))
     if "workload" in scopes:
         parts.append(hosted_expectations(inputs))
-    expectations = sorted((attach_zone(item, inputs.zones) for part in parts for item in part.expectations),
-                          key=lambda item: (item.cluster, item.name, item.role))
+    declared = _merge_duplicates([attach_zone(item, inputs.zones) for part in parts for item in part.expectations])
+    expectations = sorted(declared, key=lambda item: (item.cluster, item.name, item.role))
     return ExpectationSet(tuple(expectations), tuple(finding for part in parts for finding in part.findings))
 
 

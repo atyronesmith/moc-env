@@ -7,7 +7,8 @@ from typing import Any
 import yaml
 
 from moc_env.diff_observed import Delegation
-from moc_env.dns_expected import (DnsInputs, delegation_expectations, ZoneFile, attach_delegated_zone, attach_zone, build_expectations, canonical_ips,
+from moc_env.dns_expected import (DnsInputs, Expectation, ZoneFile, _merge_duplicates, attach_delegated_zone,
+                                  attach_zone, build_expectations, canonical_ips, delegation_expectations,
                                   hosted_expectations, hub_expectations, read_dns_inputs)
 from moc_env.github import GitHubError
 from moc_env.repositories import MOC_DNS_REPOSITORY, OAC_APPS_REPOSITORY, OAC_INFRA_REPOSITORY
@@ -180,6 +181,25 @@ class HostedTest(unittest.TestCase):
         record_source = hosted_expectations(inputs({"ex-wl0": workload}, defaults={
             **defaults, "dns": {"enabled": True, "records": [{"name": "r", "hostname": "r.example.test", "target": "192.0.2.9"}]}}))
         self.assertEqual(record_source.expectations[0].source["path"], f"hosted-clusters/{HUB}/values.yaml")
+
+    def test_repeated_hostnames_are_one_expectation(self) -> None:
+        workload = {**WORKLOAD, "dns": {"enabled": True, "records": [
+            {"name": "a", "hostname": "shared.hcp.example.test", "targets": ["192.0.2.5"]},
+            {"name": "b", "hostname": "shared.hcp.example.test", "targets": ["2001:db8::5"]}]}}
+        result = build_expectations(inputs({"ex-wl0": workload}), ("workload",))
+        shared = [item for item in result.expectations if item.name == "shared.hcp.example.test"]
+        self.assertEqual(len(shared), 1)
+        self.assertEqual(shared[0].expected, ("192.0.2.5", "2001:db8::5"))
+
+    def test_merging_keeps_the_stricter_view(self) -> None:
+        first = Expectation(cluster="ex-wl0", scope="workload", name="a.example.test", role="a",
+                            expected=("192.0.2.1",), view="internal", wildcard=False, zone=None,
+                            source={"repository": "r", "path": "p", "field": "f"})
+        second = replace(first, role="b", expected=("192.0.2.2",), view="external")
+        merged = _merge_duplicates([first, second])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual((merged[0].expected, merged[0].view, merged[0].role),
+                         (("192.0.2.1", "192.0.2.2"), "external", "a"))
 
 
 class ZoneTest(unittest.TestCase):
