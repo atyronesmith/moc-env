@@ -210,6 +210,8 @@ Only `cli.py` imports these, so the cut is clean.
   `test_credentials.py` accordingly.
 - Report formats: keep `text` and `json`; keep `markdown` only for `status`.
   Trim `report.py` renderers that only served removed commands.
+  Amended 2026-12-14: `verify-live` and `dns-check` also emit Markdown, because
+  operator reports get attached to issues and PRs.
 
 ### Step 6 — replace GitHub file reading with git clones
 
@@ -293,7 +295,7 @@ over `LiveSource` + the finding model rather than new subsystems.
 | Commands | 22 | 7 (`list`, `status`, `charts`, `diff`, `capture-live`, `verify-live`, `completion`) |
 | Repository readers | 4 | 1 local + REST for issues/PRs |
 | Credential sources | 5 | 2 |
-| Report formats | 3 everywhere | text + JSON (+ Markdown for `status`) |
+| Report formats | 3 everywhere | text + JSON (+ Markdown for operator reports: `status`, `verify-live`, `dns-check`) |
 
 ## Risks
 

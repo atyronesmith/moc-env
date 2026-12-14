@@ -222,7 +222,7 @@ Exit `0` when every mapped cluster is reachable with identity other than
 `mismatch` (unmapped clusters alone do not fail), `1` otherwise, `2` for an
 invalid targets file, unknown environment or repository failure.
 
-### `moc-env dns-check ENVIRONMENT [--hub | --workload [NAME]] [--view auto|internal|external] [--ref REPO=REF] [--dns-timeout SECONDS] [--details] [--format text|json]`
+### `moc-env dns-check ENVIRONMENT [--hub | --workload [NAME]] [--view auto|internal|external] [--ref REPO=REF] [--dns-timeout SECONDS] [--details] [--format text|markdown|json]`
 
 ```sh
 moc-env dns-check oac-prod
@@ -251,8 +251,9 @@ macOS note.
 - `--details` adds a "Zones" section (each zone's name servers, how many agree
   per name, what a disagreeing server answered) and a "Delegations" section
   (declared vs live NS) to text output. JSON always includes them.
-- Formats: text and JSON. JSON is the `moc-env/v1` envelope plus a `dns` object
-  (`view`, `canary`, `refs`, `dig`, `results`).
+- Formats: text, Markdown and JSON. `--details` works in text and Markdown; JSON
+  always carries the zone and delegation detail. JSON is the `moc-env/v1` envelope
+  plus a `dns` object (`view`, `canary`, `refs`, `dig`, `results`).
 
 Exit `0` unless a finding is at or above `--fail-on` (default `blocking`); `2`
 for a missing `dig`, unknown environment or workload, bad `--ref`, or GitHub

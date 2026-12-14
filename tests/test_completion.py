@@ -339,6 +339,10 @@ zpty -d child
                         "internal\n",
                     ),
                     (
+                        ["__complete-option", "dns-check", "--format", "m"],
+                        "markdown\n",
+                    ),
+                    (
                         ["__complete-option", "dns-check", "--fail-on", "a"],
                         "advisory\n",
                     ),

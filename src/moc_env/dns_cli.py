@@ -20,12 +20,13 @@ from .github import GitHubError, RateLimitError
 from .model import Environment
 from .observed import discover_workload_clusters
 from .registry import EnvironmentRegistry
-from .report import REPORT_TEXT_WIDTH, report_text_width
+from .report import REPORT_TEXT_WIDTH, markdown_table, report_text_width
 from .repositories import short_name
 from .text_table import append_text_table
 
 VIEWS = ("auto", "internal", "external")
 DEFAULT_DNS_TIMEOUT = 3.0
+FORMATS = ("text", "markdown", "json")
 
 
 def configure_dns_check(parser: argparse.ArgumentParser) -> None:
@@ -45,49 +46,113 @@ def configure_dns_check(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--details", action="store_true",
                         help="Add zone name servers, per-server answers and delegations to text output "
                              "(JSON always has them)")
-    add_format_argument(parser, ("text", "json"))
+    add_format_argument(parser, FORMATS)
     add_fail_on_argument(parser, "blocking")
     add_output(parser, "Write the report to this file instead of stdout", infers_format=True)
     add_credential_arguments(parser)
 
 
-def render_details(findings: tuple[Finding, ...], width: int) -> list[str]:
-    """Zones with their name servers and per-name agreement, then delegations, from the findings' evidence."""
+def _origin(finding: Finding) -> str:
+    return "moc-dns zonefile" if finding.evidence.get("zone_origin", "zonefile") == "zonefile" else "delegated zone"
+
+
+def _zone_groups(findings: tuple[Finding, ...]) -> dict[str, list[Finding]]:
+    """The authoritative findings grouped by the zone they were compared in."""
     zones: dict[str, list[Finding]] = {}
     for item in findings:
         if item.check == AUTHORITATIVE and "zone" in item.evidence:
             zones.setdefault(item.evidence["zone"], []).append(item)
-    missing_ns = [item for item in findings if item.id.endswith(".ns") and item.check == AUTHORITATIVE]
+    return zones
+
+
+def _zone_label(finding: Finding) -> str:
+    return finding.id.removeprefix(f"dns.{finding.cluster}.").removesuffix(".authoritative")
+
+
+def _zone_servers(items: list[Finding]) -> list[str]:
+    return sorted({entry["server"] for item in items for entry in item.evidence["servers"]})
+
+
+def _zone_rows(items: list[Finding]) -> list[list[str]]:
+    rows = []
+    for item in items:
+        entries = item.evidence["servers"]
+        agree = sum(entry["state"] == "match" for entry in entries)
+        rows.append([_zone_label(item), ", ".join(item.evidence["expected"]), f"{agree}/{len(entries)}", item.state])
+    return rows
+
+
+def _zone_notes(items: list[Finding]) -> list[str]:
+    return [f"{_zone_label(item)}: {entry['server']} {entry['detail']}"
+            for item in items for entry in item.evidence["servers"] if entry["state"] != "match"]
+
+
+def _missing_ns(findings: tuple[Finding, ...]) -> list[Finding]:
+    return [item for item in findings if item.id.endswith(".ns") and item.check == AUTHORITATIVE]
+
+
+def _delegations(findings: tuple[Finding, ...]) -> list[Finding]:
+    return [item for item in findings if item.check == DELEGATION and "live" in item.evidence]
+
+
+def _delegation_zone(finding: Finding) -> str:
+    return finding.id.removeprefix("dns.").removesuffix(".delegation")
+
+
+ZONE_HEADERS = ["Name", "Expected", "Servers agreeing", "Result"]
+
+
+def render_details(findings: tuple[Finding, ...], width: int) -> list[str]:
+    """Zones with their name servers and per-name agreement, then delegations, from the findings' evidence."""
+    zones = _zone_groups(findings)
+    missing_ns = _missing_ns(findings)
     lines = ["Zones"]
     for zone, items in sorted(zones.items()):
-        origin = "moc-dns zonefile" if items[0].evidence.get("zone_origin", "zonefile") == "zonefile" else "delegated zone"
-        servers = sorted({entry["server"] for item in items for entry in item.evidence["servers"]})
-        lines.extend([f"  {zone} ({origin})", f"    Name servers: {', '.join(servers)}"])
-        rows: list[list[str]] = []
-        notes: list[str] = []
-        for item in items:
-            name = item.id.removeprefix(f"dns.{item.cluster}.").removesuffix(".authoritative")
-            entries = item.evidence["servers"]
-            agree = sum(entry["state"] == "match" for entry in entries)
-            rows.append([name, ", ".join(item.evidence["expected"]), f"{agree}/{len(entries)}", item.state])
-            notes.extend(f"    {name}: {entry['server']} {entry['detail']}"
-                         for entry in entries if entry["state"] != "match")
-        append_text_table(lines, ["Name", "Expected", "Servers agreeing", "Result"], rows,
-                          indent=4, max_width=width, wrap=False)
+        # One zone can hold both zonefile-declared and delegated-zone names.
+        origin = " and ".join(sorted({_origin(item) for item in items}))
+        lines.extend([f"  {zone} ({origin})", f"    Name servers: {', '.join(_zone_servers(items))}"])
+        append_text_table(lines, ZONE_HEADERS, _zone_rows(items), indent=4, max_width=width, wrap=False)
+        notes = _zone_notes(items)
         if notes:
-            lines.extend([*notes, ""])
+            lines.extend(f"    {note}" for note in notes)
+            lines.append("")
     lines.extend(f"  {item.reason}" for item in missing_ns)
     if not zones and not missing_ns:
         lines.append("  No authoritative comparisons were made.")
-    delegations = [item for item in findings if item.check == DELEGATION and "live" in item.evidence]
+    delegations = _delegations(findings)
     if delegations:
         lines.extend(["Delegations"] if lines[-1] == "" else ["", "Delegations"])
         for item in delegations:
-            zone = item.id.removeprefix("dns.").removesuffix(".delegation")
-            lines.extend([f"  {zone}: {item.state}",
+            lines.extend([f"  {_delegation_zone(item)}: {item.state}",
                           f"    Declared: {', '.join(item.evidence['expected']) or '(not literal)'}",
                           f"    Live:     {', '.join(item.evidence['live']) or '(none)'}"])
     return [*lines, ""]
+
+
+def render_details_markdown(findings: tuple[Finding, ...]) -> list[str]:
+    """The same zone and delegation detail as `render_details`, as Markdown."""
+    zones = _zone_groups(findings)
+    missing_ns = _missing_ns(findings)
+    lines = ["## Zones", ""]
+    for zone, items in sorted(zones.items()):
+        origin = " and ".join(sorted({_origin(item) for item in items}))
+        lines.extend([f"### {zone} ({origin})", "", f"Name servers: {', '.join(_zone_servers(items))}", ""])
+        lines.extend(markdown_table(ZONE_HEADERS, _zone_rows(items)))
+        notes = _zone_notes(items)
+        if notes:
+            lines.extend(f"- {note}" for note in notes)
+            lines.append("")
+    lines.extend(f"- {item.reason}" for item in missing_ns)
+    if not zones and not missing_ns:
+        lines.extend(["No authoritative comparisons were made.", ""])
+    delegations = _delegations(findings)
+    if delegations:
+        lines.extend(["## Delegations", ""])
+        for item in delegations:
+            lines.extend([f"### {_delegation_zone(item)}: {item.state}", "",
+                          f"Declared: {', '.join(item.evidence['expected']) or '(not literal)'}", "",
+                          f"Live: {', '.join(item.evidence['live']) or '(none)'}", ""])
+    return lines
 
 
 def describe_view(detection: ViewDetection) -> str:
@@ -138,6 +203,35 @@ def render_text(environment: str, result: DnsCheckResult, generated_at: str, ref
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_markdown(environment: str, result: DnsCheckResult, generated_at: str, refs: dict[str, str],
+                    details: bool = False) -> str:
+    """The text report as Markdown: one table per cluster, then details and findings."""
+    view = describe_view(result.view).removeprefix("view: ")
+    lines = [f"# DNS check: {environment}", "",
+             f"**View:** {view}",
+             f"Results reflect this machine's resolver at {generated_at}."]
+    notes = ref_notes(refs)
+    if notes:
+        lines.extend(f"{note}; a mismatch may be a pending change, not drift." for note in notes)
+    lines.append("")
+    clusters: dict[str, list[list[str]]] = {}
+    for row in result.rows:
+        clusters.setdefault(row["cluster"], []).append(
+            [row["name"], _cell(row["expected"], "(any)"), _cell(row["resolved"]),
+             _cell(row["authoritative"]), row["result"]])
+    for cluster, rows in clusters.items():
+        lines.extend([f"## {cluster}", ""])
+        lines.extend(markdown_table(["Name", "Expected", "Resolved", "Authoritative", "Result"], rows))
+    if not clusters:
+        lines.extend(["No DNS names are declared for this scope.", ""])
+    if details:
+        lines.extend(render_details_markdown(result.findings))
+    lines.extend(["## Findings", "",
+                  render_findings([item for item in result.findings if item.id != "dns.view"],
+                                  "markdown", heading=3).rstrip("\n")])
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def _scopes(args: argparse.Namespace) -> tuple[str, ...]:
     if args.hub:
         return ("hub",)
@@ -150,7 +244,7 @@ def dns_check_handler(args: argparse.Namespace, registry: EnvironmentRegistry | 
                       clock: Clock | None = None, **_context: Any) -> int:
     from .cli import _new_github_client, _resolve_github_token
 
-    args.format = resolve_output_format(args, default="text", supported=("text", "json"))
+    args.format = resolve_output_format(args, default="text", supported=FORMATS)
     if args.dns_timeout <= 0:
         args.parser.error("--dns-timeout must be greater than zero")
     dig_path = find_dig()
@@ -208,6 +302,8 @@ def dns_check_handler(args: argparse.Namespace, registry: EnvironmentRegistry | 
             "canary": result.view.canary, "refs": {short_name(repo): ref for repo, ref in sorted(refs.items())},
             "dig": {"path": dig_path, "version": dig.version()}, "results": list(result.rows),
         }, sources=sources), indent=2, sort_keys=True) + "\n"
+    elif args.format == "markdown":
+        rendered = render_markdown(args.environment, result, generated_at, refs, details=args.details)
     else:
         rendered = render_text(args.environment, result, generated_at, refs,
                                REPORT_TEXT_WIDTH if args.output else report_text_width(default=REPORT_TEXT_WIDTH),

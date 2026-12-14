@@ -14,6 +14,9 @@ from unittest.mock import patch
 import yaml
 
 from moc_env import cli
+from moc_env.dns_check import AUTHORITATIVE
+from moc_env.dns_cli import render_details
+from moc_env.findings import Finding
 from moc_env.github import GitHubError, RateLimitError
 from moc_env.registry import EnvironmentRegistry
 from moc_env.repositories import MOC_DNS_REPOSITORY, OAC_APPS_REPOSITORY, OAC_INFRA_REPOSITORY
@@ -177,6 +180,21 @@ class DnsCheckCommandTest(unittest.TestCase):
         self.assertEqual(len(lines), 3)
         self.assertIn(name, lines[2])
 
+    def test_zone_with_both_origins_names_both(self):
+        def finding(name, cluster, origin):
+            return Finding(id=f"dns.{cluster}.{name}.authoritative", check=AUTHORITATIVE,
+                           scope="workload", cluster=cluster, state="matches", severity="info", reason="",
+                           evidence={"zone": "hcp.example.test", "zone_origin": origin,
+                                     "expected": ["203.0.113.5"],
+                                     "servers": [{"server": "ns1.example.test", "state": "match", "rcode": "NOERROR",
+                                                  "addresses": ["203.0.113.5"], "detail": "matches"}]})
+
+        lines = render_details((finding("a.hcp.example.test", "ex-infra", "zonefile"),
+                                finding("b.hcp.example.test", "ex-wl0", "delegated")), 120)
+        self.assertIn("  hcp.example.test (delegated zone and moc-dns zonefile)", lines)
+        only_delegated = render_details((finding("b.hcp.example.test", "ex-wl0", "delegated"),), 120)
+        self.assertIn("  hcp.example.test (delegated zone)", only_delegated)
+
     def test_auto_view_uses_the_canary(self):
         code, out, _ = self.run_cli("ex")
         self.assertEqual(code, 0)
@@ -274,7 +292,7 @@ class DnsCheckCommandTest(unittest.TestCase):
         self.assertEqual(self.run_cli("ex", "--ref", "nonexistent=main")[0], 2)
         self.assertEqual(self.run_cli("ex", "--dns-timeout", "0")[0], 2)
         self.assertEqual(self.run_cli("ex", "--view", "sideways")[0], 2)
-        self.assertEqual(self.run_cli("ex", "--format", "markdown")[0], 2)
+        self.assertEqual(self.run_cli("ex", "--format", "yaml")[0], 2)
         self.assertEqual(self.run_cli()[0], 2)
 
     def test_dns_timeout_reaches_the_resolver(self):
@@ -299,6 +317,50 @@ class DnsCheckCommandTest(unittest.TestCase):
             self.assertEqual((code, out), (0, ""))
             self.assertEqual(json.loads(target.read_text())["command"], "dns-check")
             self.assertIn("wrote json DNS report", err)
+
+    def test_markdown_report(self):
+        code, out, _ = self.run_cli("ex", "--view", "internal", "--format", "markdown")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.startswith("# DNS check: ex\n"), out)
+        self.assertIn("**View:** internal (forced)", out)
+        self.assertIn("## ex-infra", out)
+        self.assertIn("## ex-wl0", out)
+        self.assertIn("| Name | Expected | Resolved | Authoritative | Result |", out)
+        self.assertIn("| `api.hub.example.test` | `192.0.2.10` | `192.0.2.10` | `192.0.2.10` | `matches` |", out)
+        self.assertIn("## Findings", out)
+        self.assertIn("- 6 info findings", out)
+        self.assertNotIn("Zones", out)
+        self.assertNotIn("Delegations", out)
+
+    def test_markdown_details(self):
+        code, out, _ = self.run_cli("ex", "--view", "internal", "--format", "markdown", "--details")
+        self.assertEqual(code, 0, out)
+        self.assertIn("## Zones", out)
+        self.assertIn("### example.test (moc-dns zonefile)", out)
+        self.assertIn("### hcp.example.test (delegated zone)", out)
+        self.assertIn("Name servers: ns1.example.test, ns2.example.test", out)
+        self.assertIn("| Name | Expected | Servers agreeing | Result |", out)
+        self.assertIn("| `api-external-ex-wl0.hcp.example.test` | `203.0.113.5` | `2/2` | `matches` |", out)
+        self.assertIn("## Delegations", out)
+        self.assertIn("### hcp.example.test: matches", out)
+        self.assertIn("Live: ns1.example.test, ns2.example.test", out)
+
+    def test_markdown_details_note_disagreeing_servers(self):
+        dig = good_dig()
+        dig.table[("api-external-ex-wl0.hcp.example.test", "A", "ns2.example.test")] = answer(
+            "NOERROR", a_records("api-external-ex-wl0.hcp.example.test", "203.0.113.9"), True)
+        code, out, _ = self.run_cli("ex", "--view", "internal", "--format", "markdown", "--details", dig=dig)
+        self.assertEqual(code, 1)
+        self.assertIn("- api-external-ex-wl0.hcp.example.test: ns2.example.test answers 203.0.113.9", out)
+        self.assertIn("`value_mismatch`", out)
+
+    def test_output_file_infers_markdown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "report.md"
+            code, out, err = self.run_cli("ex", "--output", str(target), "--view", "internal")
+            self.assertEqual((code, out), (0, ""))
+            self.assertTrue(target.read_text().startswith("# DNS check: ex"))
+            self.assertIn("wrote markdown DNS report", err)
 
     def test_unreadable_declarations_are_findings(self):
         files = {key: value for key, value in FILES.items() if key[0] != MOC_DNS_REPOSITORY}

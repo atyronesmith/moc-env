@@ -275,13 +275,18 @@ moc-env dns-check oac-prod --workload workload0 --view internal
 moc-env dns-check oac-prod --ref moc-dns=pull/42/head   # before a DNS change merges
 ```
 
-Three kinds of finding, each with the declaration it came from:
+Four kinds of finding; each check finding points at the declaration it came from:
 
+- **View** (`dns.view`, one per run): the view the results were classified
+  under, the canary that decided it, and whether `--view` forced it.
 - **Resolution** (`dns.<cluster>.<name>.resolve`): the name resolved through the
   system resolver (`getaddrinfo`, what `oc` and browsers see). `matches`; an
   extra address is `value_mismatch` advisory; a missing declared address is
   `value_mismatch` blocking; no answer is `missing` blocking; a timeout is
   `unreachable` advisory. A wildcard is checked with a random label under it.
+  An address that resolves but is not declared is only advisory, so a correct
+  dual-stack record (an AAAA next to the declared A, or an extra member of a
+  round-robin) shows `value_mismatch` advisory and never fails the run.
 - **Authoritative** (`.authoritative`): for names a moc-dns zonefile declares,
   every name server of the zone is asked directly (no recursion) and must answer
   authoritatively with the zonefile's addresses. A server that differs or
@@ -290,14 +295,23 @@ Three kinds of finding, each with the declaration it came from:
   which no zonefile declares, are compared the same way in the delegated zone
   that holds them (for example `hcp.<domain>`), against the addresses in the
   hosted-cluster values. This catches a record that was never published or
-  updated there.
+  updated there. A name published as a CNAME does not carry an address, so it is
+  `unknown` advisory rather than blocking: the resolution check already follows
+  the alias and compares its address.
 - **Delegation** (`dns.<zone>.delegation`): the live NS set of each delegated
   hosted-cluster domain equals the declared one.
+
+A run also reports zone- and input-level findings when a zone has no usable name
+server (`dns.<zone>.ns`), when moc-dns or the values cannot be read
+(`dns.zonefiles`, `dns.delegations`, `dns.<cluster>.<field>.inputs`), and one
+`not_applicable` info finding for a hosted cluster whose chart publishes nothing.
 
 Text output shows one row per name and collapses passing findings. Add
 `--details` to list each zone with its name servers, how many agree for each
 name (and what any disagreeing server answered), and the declared vs live NS for
-each delegation. JSON output always includes all of it.
+each delegation. `--format markdown` prints the same report as Markdown (`#`, one
+table per cluster, `--details` sections and the findings list), which is what to
+attach to an issue or a PR; JSON output always includes all of it.
 
 **Views.** Some names (`api-int`, the internal hosted-cluster API) exist only
 inside the VPN. With `--view auto`, a canary lookup (the hub's `api-int` name)
@@ -314,7 +328,10 @@ DNS with private addresses, so the canary resolves from anywhere and `--view
 auto` always reports `internal`. That is the strict mode, so no failure is
 hidden. It also means a passing `dns-check` shows the names resolve, not that
 their addresses are reachable from where you run it: a private address off
-the VPN still fails to connect.
+the VPN still fails to connect. Because `auto` no longer separates the views on
+MOC environments, the "not visible from this resolver" advisory above only
+happens with `--view external`; run that way to check DNS as an off-VPN client
+sees it.
 
 **macOS note.** VPN split DNS on macOS uses scoped resolvers (`/etc/resolver/*`)
 that `dig` ignores; `dig` reads only `/etc/resolv.conf`. So resolution is judged

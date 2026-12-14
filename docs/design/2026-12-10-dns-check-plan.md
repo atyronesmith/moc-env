@@ -55,7 +55,8 @@ moc-env dns-check ENVIRONMENT [--hub | --workload NAME]
 - `--dns-timeout` (default 3 s) per query; separate from `--timeout`, which is
   the GitHub HTTP timeout.
 - `--fail-on` default `blocking` (same as `targets`/`verify-live`).
-- Formats: `text` and `json` only (ops-refocus rule: Markdown only for `status`).
+- Formats: `text`, `markdown` and `json` (Markdown added 2026-12-14 for reports
+  attached to issues and PRs, as `verify-live` already does).
 - Registered in `cli.py` `commands`, `completion.py` (command list and
   description), and `docs/schema/moc-env-v1.json` (`command` enum gains
   `dns-check`).
@@ -348,6 +349,8 @@ or docs (use `example.test`, `192.0.2.0/24`, `198.51.100.0/24`,
   and makes no DNS queries.
 - On a machine without the internal view, internal-only names are `unknown`
   advisory, not blocking; `--fail-on blocking` exits 0 if nothing else fails.
+  Since MOC publishes internal names in public DNS (2026-12), `--view auto`
+  reports `internal` everywhere and `--view external` is what exercises this.
 - With `--view internal`, the same NXDOMAIN becomes `missing` blocking.
 - Hub `api` and `*.apps` NXDOMAIN is blocking in both views.
 - A zonefile record whose authoritative answer differs on any NS is blocking
