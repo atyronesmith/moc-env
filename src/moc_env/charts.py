@@ -55,6 +55,7 @@ class ChartCluster:
     value_file_paths: dict[str, tuple[str | None, str | None]] = field(
         default_factory=dict
     )
+    render_inputs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -441,6 +442,104 @@ def _value_file_paths(
     return paths
 
 
+def _unresolved_render_input(
+    chart: str, row: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Describe a chart whose deploying manifest could not be found."""
+
+    return {
+        "chart_path": f"charts/{chart}",
+        "manifest": None,
+        "value_files": [],
+        "value_files_resolved": False,
+        "value_files_reason": UNRESOLVED_REASON.format(
+            manifest=str(row.get("application_set") or "unknown manifest")
+        ),
+    }
+
+
+def _render_input_for(
+    tree: dict[str, Any],
+    hub: str,
+    cluster: str,
+    chart: str,
+    row: Mapping[str, Any],
+    source: ChartManifest | None,
+) -> dict[str, Any]:
+    """Resolve one chart row to the inputs Argo CD renders it with.
+
+    Only path resolution and a tree membership test happen here; no values
+    file is read.
+    """
+
+    if source is None:
+        return _unresolved_render_input(chart, row)
+    if source.error is not None:
+        return {
+            "chart_path": f"charts/{source.chart}",
+            "manifest": source.path,
+            "value_files": [],
+            "value_files_resolved": False,
+            "value_files_reason": source.error,
+        }
+    chart = source.chart or chart
+    files: list[dict[str, Any]] = []
+    for entry in source.value_files:
+        path = feature_charts.resolve_value_file(entry, hub, cluster, chart)
+        if path is None:
+            return {
+                "chart_path": f"charts/{chart}",
+                "manifest": source.path,
+                "value_files": [],
+                "value_files_resolved": False,
+                "value_files_reason": UNRESOLVED_REASON.format(
+                    manifest=source.path
+                ),
+            }
+        files.append({"path": path, "exists": path in tree})
+    return {
+        "chart_path": f"charts/{chart}",
+        "manifest": source.path,
+        "value_files": files,
+        "value_files_resolved": True,
+    }
+
+
+def _chart_render_inputs(
+    tree: dict[str, Any],
+    hub: str,
+    cluster: str,
+    rows: Sequence[dict[str, Any]],
+    sources: Mapping[str, ChartManifest],
+) -> dict[str, dict[str, Any]]:
+    """Map each chart row to the inputs that would render it with Helm."""
+
+    inputs: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        row_chart = str(row.get("chart") or "")
+        if not row_chart:
+            continue
+        source = sources.get(row_chart)
+        chart = source.chart if source is not None else row_chart
+        inputs.setdefault(
+            row_chart,
+            _render_input_for(tree, hub, cluster, chart, row, source),
+        )
+    return inputs
+
+
+def _json_chart_rows(cluster: ChartCluster) -> list[dict[str, Any]]:
+    """Merge render inputs into copies of the shared rows, for JSON only."""
+
+    rows: list[dict[str, Any]] = []
+    for row in cluster.rows:
+        chart = str(row.get("chart") or "")
+        merged = dict(row)
+        merged.update(cluster.render_inputs.get(chart, {}))
+        rows.append(merged)
+    return rows
+
+
 def _cluster_overrides(
     tree: dict[str, Any],
     hub: str,
@@ -806,6 +905,9 @@ def collect_chart_inventory(
     for hub in hubs:
         if workload is None:
             hub_rows = tuple(_hub_rows(tree, hub, hub_chart_lists, read))
+            hub_sources = _hub_override_sources(
+                tree, hub, hub_chart_lists, read
+            )
             override_charts: tuple[dict[str, Any], ...] = ()
             not_compared: tuple[dict[str, str], ...] = ()
             if include_overrides:
@@ -814,7 +916,7 @@ def collect_chart_inventory(
                     hub,
                     hub,
                     hub_rows,
-                    _hub_override_sources(tree, hub, hub_chart_lists, read),
+                    hub_sources,
                     read,
                     charts,
                 )
@@ -828,6 +930,9 @@ def collect_chart_inventory(
                     not_compared=not_compared,
                     value_file_paths=_value_file_paths(
                         hub_rows, hub, "local-cluster"
+                    ),
+                    render_inputs=_chart_render_inputs(
+                        tree, hub, hub, hub_rows, hub_sources
                     ),
                 )
             )
@@ -861,13 +966,14 @@ def collect_chart_inventory(
                     )
             override_charts = ()
             not_compared = ()
+            workload_sources = _workload_override_sources(rows, application_sets)
             if include_overrides:
                 override_charts, not_compared = _cluster_overrides(
                     tree,
                     hub,
                     name,
                     rows,
-                    _workload_override_sources(rows, application_sets),
+                    workload_sources,
                     read,
                     charts,
                 )
@@ -881,6 +987,9 @@ def collect_chart_inventory(
                     override_charts=override_charts,
                     not_compared=not_compared,
                     value_file_paths=_value_file_paths(rows, hub, name),
+                    render_inputs=_chart_render_inputs(
+                        tree, hub, name, rows, workload_sources
+                    ),
                 )
             )
 
@@ -1770,7 +1879,7 @@ def render_chart_inventory(
             entry: dict[str, Any] = {
                 "type": cluster.kind,
                 "environment": cluster.environment,
-                "charts": [dict(row) for row in cluster.rows],
+                "charts": _json_chart_rows(cluster),
             }
             if cluster.error:
                 entry["error"] = cluster.error

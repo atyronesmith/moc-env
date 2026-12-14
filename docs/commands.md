@@ -175,6 +175,17 @@ Formats: text, JSON, Markdown. Exit `0` on success, `1` when the inventory recor
 ApplicationSet, and `2` on invalid cluster selection, unreadable declarations,
 or output failure.
 
+With `--view cluster --format json`, every chart row also carries the inputs
+Argo CD would render it with: `chart_path` (the chart directory), `manifest`
+(the ApplicationSet template or `apps/<hub>/` drop-in that deploys the chart,
+or `null`), `value_files` (paths in the order the manifest lists them, each
+with an `exists` flag), and `value_files_resolved`. When resolution fails,
+`value_files` is empty and `value_files_reason` says why. One row:
+
+```json
+{"chart": "metallb", "chart_path": "charts/metallb", "manifest": "applicationsets/templates/managed/all-managed-clusters.yaml", "value_files": [{"path": "values/example-infra/metallb.yaml", "exists": true}], "value_files_resolved": true}
+```
+
 ## Live cluster verification
 
 ### `moc-env targets [ENVIRONMENT] [--template] [--format text|json]`
