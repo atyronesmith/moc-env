@@ -493,6 +493,8 @@ class GitHubClientTest(unittest.TestCase):
             HTTPError(address, 304, "not modified", Message(), io.BytesIO(b""))
             for address in (commit_url, url)
         ]
+        for error in errors:
+            self.addCleanup(error.close)
         with patch("moc_env.github.urlopen", side_effect=errors):
             client.get_tree(repository)
         self.assertEqual(client.sources(), [{"repository": repository, "ref": "main", "sha": sha}])

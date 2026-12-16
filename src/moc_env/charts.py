@@ -84,16 +84,30 @@ class HubChartList:
     gate_path: str | None = None
     value_files: tuple[str, ...] = ()
     manifest_path: str = ""
+    template_name: str | None = None
+    release_name: str | None = None
+    destination_namespace: str | None = None
+    elements: tuple[feature_charts.ListElement, ...] = ()
 
 
 @dataclass(frozen=True)
 class ChartManifest:
-    """The manifest that deploys one chart and the files it names."""
+    """The manifest that deploys one chart and the files it names.
+
+    ``application_name``, ``release_name`` and ``namespace`` are the raw
+    manifest scalars, with their template placeholders still unfilled, and
+    ``element`` carries the extra keys of the list element that selected the
+    chart. All four stay ``None`` or empty when the manifest declares none.
+    """
 
     chart: str
     path: str
     value_files: tuple[str, ...] = ()
     error: str | None = None
+    application_name: str | None = None
+    release_name: str | None = None
+    namespace: str | None = None
+    element: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -262,6 +276,10 @@ def _hub_chart_lists(
                 gate_path=feature_charts.hub_gate_path(text),
                 value_files=parsed.value_files,
                 manifest_path=path,
+                template_name=parsed.template_name,
+                release_name=parsed.release_name,
+                destination_namespace=parsed.destination_namespace,
+                elements=parsed.elements,
             )
         )
     return lists, unrecognized
@@ -523,6 +541,59 @@ def _unresolved_render_input(
     }
 
 
+_RENDER_NAME_KEYS = ("application_name", "release_name", "namespace")
+
+
+def _unresolved_render_names() -> dict[str, Any]:
+    """Report every render-input name as null and unresolved."""
+
+    return {
+        "application_name": None,
+        "release_name": None,
+        "namespace": None,
+        "render_inputs_unresolved": list(_RENDER_NAME_KEYS),
+    }
+
+
+def _render_names(
+    hub: str, cluster: str, chart: str, source: ChartManifest
+) -> dict[str, Any]:
+    """Resolve the names the deploying manifest gives the rendered release.
+
+    ``application_name``, ``release_name`` and ``namespace`` are template
+    scalars until the hub, cluster, chart and the element keys are
+    substituted; every row whose manifest was found carries all of them.
+    Argo CD falls back to the Application name when the manifest sets no
+    release name, so a missing ``release_name`` or ``namespace`` is null but
+    not unresolved. A manifest whose template declares no ``metadata.name``
+    cannot name the generated Application, so ``application_name`` is null
+    and listed as unresolved.
+    """
+
+    names: dict[str, Any] = {}
+    unresolved: list[str] = []
+    for key, raw in (
+        ("application_name", source.application_name),
+        ("release_name", source.release_name),
+        ("namespace", source.namespace),
+    ):
+        if raw is None:
+            names[key] = None
+            if key == "application_name":
+                unresolved.append(key)
+            continue
+        resolved = feature_charts.resolve_template_value(
+            raw, hub, cluster, chart, source.element
+        )
+        if resolved is None:
+            names[key] = None
+            unresolved.append(key)
+        else:
+            names[key] = resolved
+    names["render_inputs_unresolved"] = unresolved
+    return names
+
+
 def _render_input_for(
     tree: dict[str, Any],
     hub: str,
@@ -538,7 +609,7 @@ def _render_input_for(
     """
 
     if source is None:
-        return _unresolved_render_input(chart, row)
+        return _unresolved_render_input(chart, row) | _unresolved_render_names()
     if source.error is not None:
         return {
             "chart_path": f"charts/{source.chart}",
@@ -546,7 +617,7 @@ def _render_input_for(
             "value_files": [],
             "value_files_resolved": False,
             "value_files_reason": source.error,
-        }
+        } | _unresolved_render_names()
     chart = source.chart or chart
     files: list[dict[str, Any]] = []
     for entry in source.value_files:
@@ -560,14 +631,14 @@ def _render_input_for(
                 "value_files_reason": UNRESOLVED_REASON.format(
                     manifest=source.path
                 ),
-            }
+            } | _unresolved_render_names()
         files.append({"path": path, "exists": path in tree})
     return {
         "chart_path": f"charts/{chart}",
         "manifest": source.path,
         "value_files": files,
         "value_files_resolved": True,
-    }
+    } | _render_names(hub, cluster, chart, source)
 
 
 def _chart_render_inputs(
@@ -731,6 +802,8 @@ def _drop_in_manifest(
         return ChartManifest(fallback_chart, path, error=not_helm)
     if not isinstance(data, dict) or data.get("kind") != "Application":
         return ChartManifest(fallback_chart, path, error=not_helm)
+    metadata = data.get("metadata")
+    application_name = metadata.get("name") if isinstance(metadata, dict) else None
     spec = data.get("spec")
     source = spec.get("source") if isinstance(spec, dict) else None
     chart_path = source.get("path") if isinstance(source, dict) else None
@@ -748,7 +821,25 @@ def _drop_in_manifest(
         if isinstance(raw_files, list)
         else ()
     )
-    return ChartManifest(match.group(1), path, value_files=value_files)
+    destination = spec.get("destination") if isinstance(spec, dict) else None
+    namespace = (
+        destination.get("namespace") if isinstance(destination, dict) else None
+    )
+    release_name = helm.get("releaseName") if isinstance(helm, dict) else None
+    return ChartManifest(
+        match.group(1),
+        path,
+        value_files=value_files,
+        application_name=_text_or_none(application_name),
+        release_name=_text_or_none(release_name),
+        namespace=_text_or_none(namespace),
+    )
+
+
+def _text_or_none(value: Any) -> str | None:
+    """Return a non-empty string, or None for anything else."""
+
+    return value if isinstance(value, str) and value else None
 
 
 def _hub_override_sources(
@@ -766,7 +857,15 @@ def _hub_override_sources(
         for chart in dict.fromkeys(item.components):
             sources.setdefault(
                 chart,
-                ChartManifest(chart, item.manifest_path, item.value_files),
+                ChartManifest(
+                    chart,
+                    item.manifest_path,
+                    item.value_files,
+                    application_name=item.template_name,
+                    release_name=item.release_name,
+                    namespace=item.destination_namespace,
+                    element=feature_charts.element_keys(item.elements, chart),
+                ),
             )
     prefix = f"apps/{hub}/"
     for path in sorted(
@@ -793,7 +892,15 @@ def _workload_override_sources(
         if chart and item is not None:
             sources.setdefault(
                 chart,
-                ChartManifest(chart, item.manifest_path, item.value_files),
+                ChartManifest(
+                    chart,
+                    item.manifest_path,
+                    item.value_files,
+                    application_name=item.template_name,
+                    release_name=item.release_name,
+                    namespace=item.destination_namespace,
+                    element=feature_charts.element_keys(item.elements, chart),
+                ),
             )
     return sources
 

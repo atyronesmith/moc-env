@@ -658,7 +658,13 @@ SMALL_JSON = """{
           "chart_path": "charts/sundial",
           "manifest": "applicationsets/templates/hub/hub-components.yaml",
           "value_files": [],
-          "value_files_resolved": true
+          "value_files_resolved": true,
+          "application_name": null,
+          "release_name": null,
+          "namespace": null,
+          "render_inputs_unresolved": [
+            "application_name"
+          ]
         }
       ]
     }

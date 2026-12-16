@@ -179,11 +179,21 @@ With `--view cluster --format json`, every chart row also carries the inputs
 Argo CD would render it with: `chart_path` (the chart directory), `manifest`
 (the ApplicationSet template or `apps/<hub>/` drop-in that deploys the chart,
 or `null`), `value_files` (paths in the order the manifest lists them, each
-with an `exists` flag), and `value_files_resolved`. When resolution fails,
-`value_files` is empty and `value_files_reason` says why. One row:
+with an `exists` flag), `value_files_resolved`, `application_name` (the name
+of the Application the manifest generates), `release_name` (the manifest's
+`helm.releaseName`, or `null` when it sets none), `namespace` (the manifest's
+`destination.namespace`, or `null` when it sets none), and
+`render_inputs_unresolved` (the name keys that could not be resolved — an
+unfillable placeholder, or a template that declares no `metadata.name`;
+empty when all resolved). The three name keys are the manifest's
+template scalars with their placeholders filled in: the ApplicationSet
+cluster `name`, the `component`, the `hubName` Helm value, and any other key
+of the same list element as the component. When resolution fails,
+`value_files` is empty, `value_files_reason` says why, the three names are
+`null`, and all three are listed in `render_inputs_unresolved`. One row:
 
 ```json
-{"chart": "metallb", "chart_path": "charts/metallb", "manifest": "applicationsets/templates/managed/all-managed-clusters.yaml", "value_files": [{"path": "values/example-infra/metallb.yaml", "exists": true}], "value_files_resolved": true}
+{"chart": "metallb", "chart_path": "charts/metallb", "manifest": "applicationsets/templates/managed/all-managed-clusters.yaml", "value_files": [{"path": "values/example-infra/metallb.yaml", "exists": true}], "value_files_resolved": true, "application_name": "example-workload0-metallb", "release_name": "metallb", "namespace": null, "render_inputs_unresolved": []}
 ```
 
 `--details` adds delivery and values-layering sections to the cluster view. It is

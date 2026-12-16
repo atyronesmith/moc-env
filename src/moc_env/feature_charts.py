@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -46,6 +46,11 @@ _ACTION = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _REQUIRED = re.compile(
     r'required\s+"([^"]*)"\s+\$?\.Values\.([A-Za-z0-9_.]+)'
 )
+_ELEMENT_START = re.compile(r"^([ \t]*)-\s*component:\s*([A-Za-z0-9._-]+)\s*$")
+_ELEMENT_KEY = re.compile(r"^([A-Za-z0-9_.-]+)\s*:\s*(.*)$")
+_HUB_NAME_VALUE = re.compile(r"\{\{\s*\.Values\.hubName\s*\}\}")
+_UNESCAPED_NAME = re.compile(r"\{\{\s*name\s*\}\}")
+_UNESCAPED_COMPONENT = re.compile(r"\{\{\s*component\s*\}\}")
 
 KNOWN_APPLICATION_SET_FILES = frozenset(
     {
@@ -63,6 +68,18 @@ class Placement:
 
     name: str
     match_labels: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ListElement:
+    """One ``list`` generator element: a component plus its other keys.
+
+    ApplicationSet templates can substitute any key of the element that
+    selected the component, so the extra keys travel with the component.
+    """
+
+    component: str
+    keys: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -93,6 +110,10 @@ class ApplicationSet:
     manifest_path: str = ""
     gate_path: str | None = None
     generators: tuple[ApplicationSetGenerator, ...] = ()
+    template_name: str | None = None
+    release_name: str | None = None
+    destination_namespace: str | None = None
+    elements: tuple[ListElement, ...] = ()
 
     @property
     def generator_entries(self) -> tuple[ApplicationSetGenerator, ...]:
@@ -217,6 +238,56 @@ def resolve_value_file(
     return value.lstrip("/")
 
 
+def element_keys(
+    elements: Sequence[ListElement], chart: str
+) -> tuple[tuple[str, str], ...]:
+    """Return the extra keys of the element that selects ``chart``."""
+
+    for element in elements:
+        if element.component == chart:
+            return element.keys
+    return ()
+
+
+def resolve_template_value(
+    value: str,
+    hub: str,
+    cluster: str,
+    chart: str,
+    element: Sequence[tuple[str, str]] = (),
+) -> str | None:
+    """Resolve one manifest template scalar for a hub, cluster and chart.
+
+    Helm renders ``$hub`` and ``.Values.hubName`` before Argo CD fills the
+    ApplicationSet placeholders, so the order here is the hub value, the
+    cluster ``name``, the ``component``, then any other key of the list
+    element that selected the component. Returns ``None`` when a placeholder
+    has no value, so the caller reports the field unresolved instead of
+    emitting template text.
+    """
+
+    resolved = gated_path_for_hub(value, hub)
+    resolved = _HUB_NAME_VALUE.sub(lambda _match: hub, resolved)
+    resolved = resolved.replace("{{`{{name}}`}}", cluster)
+    resolved = _UNESCAPED_NAME.sub(lambda _match: cluster, resolved)
+    resolved = resolved.replace("{{`{{component}}`}}", chart)
+    resolved = _UNESCAPED_COMPONENT.sub(lambda _match: chart, resolved)
+    for key, raw_element_value in element:
+        if key in {"name", "component"}:
+            continue
+        element_value = gated_path_for_hub(raw_element_value, hub)
+        element_value = _HUB_NAME_VALUE.sub(lambda _match: hub, element_value)
+        resolved = resolved.replace("{{`{{" + key + "}}`}}", element_value)
+        resolved = re.sub(
+            r"\{\{\s*" + re.escape(key) + r"\s*\}\}",
+            lambda _match: element_value,
+            resolved,
+        )
+    if "{{" in resolved:
+        return None
+    return resolved
+
+
 @dataclass(frozen=True)
 class ValueFileLayer:
     """One values file applied to a workload, in Helm's layering order."""
@@ -267,6 +338,126 @@ def resolve_workload_value_files(
     return tuple(resolved)
 
 
+def parse_list_elements(text: str) -> tuple[ListElement, ...]:
+    """Return every ``list`` generator element that selects a component.
+
+    Keys written after ``component`` on the same element (a per-chart
+    ``namespace``, for example) are kept with it, because the template
+    substitutes them by name. Deeper lines belong to nested values and are
+    ignored.
+    """
+
+    lines = text.splitlines()
+    elements: list[ListElement] = []
+    index = 0
+    while index < len(lines):
+        start = _ELEMENT_START.match(lines[index])
+        if start is None:
+            index += 1
+            continue
+        indent = len(start.group(1))
+        keys: list[tuple[str, str]] = []
+        key_indent: int | None = None
+        index += 1
+        while index < len(lines):
+            line = lines[index]
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("#", "{{")):
+                index += 1
+                continue
+            line_indent = len(line) - len(line.lstrip(" \t"))
+            if line_indent <= indent:
+                break
+            if key_indent is None:
+                key_indent = line_indent
+            if line_indent == key_indent:
+                key = _ELEMENT_KEY.match(stripped)
+                if key is not None and key.group(1) != "component":
+                    keys.append(
+                        (key.group(1), _value_file_scalar(key.group(2)))
+                    )
+            index += 1
+        elements.append(ListElement(start.group(2), tuple(keys)))
+    return tuple(elements)
+
+
+def _template_block(text: str) -> list[str]:
+    """Return the indented lines under ``spec.template``, in order."""
+
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if re.fullmatch(r"[ \t]*template:\s*(?:#.*)?", line) is None:
+            continue
+        indent = len(line) - len(line.lstrip(" \t"))
+        block: list[str] = []
+        for following in lines[index + 1 :]:
+            stripped = following.strip()
+            if not stripped or stripped.startswith(("#", "{{")):
+                continue
+            if len(following) - len(following.lstrip(" \t")) <= indent:
+                break
+            block.append(following)
+        return block
+    return []
+
+
+def _template_child_value(
+    block: Sequence[str], parent: str, key: str
+) -> str | None:
+    """Return ``key`` written directly under ``parent`` in the block.
+
+    Comment lines do not end the parent block; a key at a deeper indent than
+    the parent's own children belongs to a nested value and is skipped.
+    """
+
+    parent_indent: int | None = None
+    child_indent: int | None = None
+    for line in block:
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "{{")):
+            continue
+        indent = len(line) - len(line.lstrip(" \t"))
+        if parent_indent is None:
+            if re.fullmatch(rf"{parent}:\s*(?:#.*)?", stripped):
+                parent_indent = indent
+            continue
+        if indent <= parent_indent:
+            return None
+        if child_indent is None:
+            child_indent = indent
+        if indent == child_indent:
+            match = re.fullmatch(rf"{key}:\s*(.*)", stripped)
+            if match is not None:
+                return _value_file_scalar(match.group(1)) or None
+    return None
+
+
+def template_render_fields(
+    text: str,
+) -> tuple[str | None, str | None, str | None]:
+    """Return the template's ``metadata.name``, ``releaseName`` and namespace.
+
+    The values stay raw: ApplicationSet templates write them as Helm-escaped
+    Go templates whose placeholders are filled per hub, cluster and chart
+    later by ``resolve_template_value``.
+    """
+
+    block = _template_block(text)
+    release_name = next(
+        (
+            _value_file_scalar(match.group(1)) or None
+            for line in block
+            if (match := re.match(r"^[ \t]*releaseName:\s*(.*)$", line))
+        ),
+        None,
+    )
+    return (
+        _template_child_value(block, "metadata", "name"),
+        release_name,
+        _template_child_value(block, "destination", "namespace"),
+    )
+
+
 def parse_application_set(
     text: str, name: str = "", manifest_path: str = ""
 ) -> ApplicationSet:
@@ -305,6 +496,9 @@ def parse_application_set(
         ),
         None,
     )
+    template_name, release_name, destination_namespace = template_render_fields(
+        text
+    )
     return ApplicationSet(
         name=name,
         placement=placement_match.group(1) if placement_match else None,
@@ -315,6 +509,10 @@ def parse_application_set(
         manifest_path=manifest_path,
         gate_path=hub_gate_path(text),
         generators=generators,
+        template_name=template_name,
+        release_name=release_name,
+        destination_namespace=destination_namespace,
+        elements=parse_list_elements(text),
     )
 
 
