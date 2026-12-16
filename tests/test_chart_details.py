@@ -659,6 +659,7 @@ SMALL_JSON = """{
           "manifest": "applicationsets/templates/hub/hub-components.yaml",
           "value_files": [],
           "value_files_resolved": true,
+          "helm_parameters": [],
           "application_name": null,
           "release_name": null,
           "namespace": null,
@@ -666,7 +667,9 @@ SMALL_JSON = """{
             "application_name"
           ]
         }
-      ]
+      ],
+      "hosted_cluster_applications": [],
+      "kustomize_applications": []
     }
   },
   "undeployed_charts": [],

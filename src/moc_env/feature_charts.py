@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -114,6 +114,7 @@ class ApplicationSet:
     release_name: str | None = None
     destination_namespace: str | None = None
     elements: tuple[ListElement, ...] = ()
+    parameters: tuple[tuple[str, str], ...] = ()
 
     @property
     def generator_entries(self) -> tuple[ApplicationSetGenerator, ...]:
@@ -288,6 +289,46 @@ def resolve_template_value(
     return resolved
 
 
+def resolve_hosted_value(
+    value: str, hub: str, cluster: str, path: str, prefix: str = ""
+) -> str | None:
+    """Resolve one hub-side template scalar for one hosted cluster.
+
+    A git ``directories`` generator exposes the matched directory as
+    goTemplate ``.path`` fields, written under ``<prefix>.path`` when the
+    generator sets a ``pathParamPrefix``: ``basename`` is the directory name
+    and ``path`` is ``hosted-clusters/<hub>/<cluster>``. Helm renders
+    ``$hub`` first. A placeholder written with any other prefix has no value
+    here and resolves to ``None``.
+    """
+
+    resolved = gated_path_for_hub(value, hub)
+    resolved = _HUB_NAME_VALUE.sub(lambda _match: hub, resolved)
+    prefix_dot = f"{prefix}." if prefix else ""
+    resolved = resolved.replace("{{`{{." + prefix_dot + "path.path}}`}}", path)
+    resolved = resolved.replace(
+        "{{`{{." + prefix_dot + "path.basename}}`}}", cluster
+    )
+    if "{{" in resolved:
+        return None
+    return resolved
+
+
+def resolve_hub_value(value: str, hub: str) -> str | None:
+    """Resolve one hub ``Application`` template scalar.
+
+    Applications are applied verbatim, so only Helm's ``$hub`` and
+    ``.Values.hubName`` are filled; anything else stays a placeholder and
+    resolves to ``None``.
+    """
+
+    resolved = gated_path_for_hub(value, hub)
+    resolved = _HUB_NAME_VALUE.sub(lambda _match: hub, resolved)
+    if "{{" in resolved:
+        return None
+    return resolved
+
+
 @dataclass(frozen=True)
 class ValueFileLayer:
     """One values file applied to a workload, in Helm's layering order."""
@@ -432,10 +473,55 @@ def _template_child_value(
     return None
 
 
+def _template_parameters(block: Sequence[str]) -> tuple[tuple[str, str], ...]:
+    """Return the template's ``helm.parameters`` name/value pairs, in order.
+
+    The entries live under ``helm:`` as ``- name:`` items whose ``value`` is
+    written on the following lines. The values stay raw, placeholders
+    unfilled.
+    """
+
+    parameters_indent: int | None = None
+    entry_indent: int | None = None
+    entries: list[tuple[str, str]] = []
+    name = ""
+    value = ""
+    for line in block:
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "{{")):
+            continue
+        indent = len(line) - len(line.lstrip(" \t"))
+        if parameters_indent is None:
+            if re.fullmatch(r"parameters:\s*(?:#.*)?", stripped):
+                parameters_indent = indent
+            continue
+        if indent <= parameters_indent:
+            break
+        if stripped.startswith("-"):
+            if entry_indent is not None:
+                entries.append((name, value))
+            match = re.match(r"-\s*name:\s*(.*)$", stripped)
+            name = _value_file_scalar(match.group(1)) if match else ""
+            value = ""
+            entry_indent = indent
+            continue
+        if entry_indent is not None and indent > entry_indent:
+            key = re.fullmatch(r"name:\s*(.*)", stripped)
+            if key is not None:
+                name = _value_file_scalar(key.group(1))
+                continue
+            item = re.fullmatch(r"value:\s*(.*)", stripped)
+            if item is not None:
+                value = _value_file_scalar(item.group(1))
+    if entry_indent is not None:
+        entries.append((name, value))
+    return tuple(entries)
+
+
 def template_render_fields(
     text: str,
-) -> tuple[str | None, str | None, str | None]:
-    """Return the template's ``metadata.name``, ``releaseName`` and namespace.
+) -> tuple[str | None, str | None, str | None, tuple[tuple[str, str], ...]]:
+    """Return the template's names, namespace and ``helm.parameters``.
 
     The values stay raw: ApplicationSet templates write them as Helm-escaped
     Go templates whose placeholders are filled per hub, cluster and chart
@@ -455,6 +541,155 @@ def template_render_fields(
         _template_child_value(block, "metadata", "name"),
         release_name,
         _template_child_value(block, "destination", "namespace"),
+        _template_parameters(block),
+    )
+
+
+@dataclass(frozen=True)
+class HostedClusterTemplate:
+    """One hub ApplicationSet that generates an Application per cluster.
+
+    A git ``directories`` generator matches the directories under
+    ``hosted-clusters/<hub>/``; a git ``files`` generator, when present, is
+    the marker file that gates the whole template.
+    """
+
+    manifest_path: str
+    directories_path: str
+    path_prefix: str = ""
+    gate_path: str | None = None
+    application_name: str | None = None
+    release_name: str | None = None
+    namespace: str | None = None
+    chart_path: str | None = None
+    value_files: tuple[str, ...] = ()
+    parameters: tuple[tuple[str, str], ...] = ()
+
+
+def _path_prefix_before(lines: Sequence[str], index: int, indent: int) -> str:
+    """Return the ``pathParamPrefix`` of the mapping containing ``index``."""
+
+    for line in reversed(lines[:index]):
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "{{")):
+            continue
+        line_indent = len(line) - len(line.lstrip(" \t"))
+        if line_indent < indent:
+            break
+        match = re.fullmatch(r"pathParamPrefix:\s*(\S+)\s*", stripped)
+        if match is not None:
+            return match.group(1)
+    return ""
+
+
+def _generator_entry(text: str, key: str) -> tuple[str | None, str]:
+    """Return one git generator's first list path and its path prefix.
+
+    ``key`` is ``directories`` or ``files``; the path stays raw, with the
+    hub placeholder unfilled, and the prefix is the ``pathParamPrefix``
+    written in the same generator mapping, empty when unset.
+    """
+
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped or not re.fullmatch(rf"{key}:\s*(?:#.*)?", stripped):
+            continue
+        indent = len(line) - len(line.lstrip(" \t"))
+        prefix = _path_prefix_before(lines, index, indent)
+        for following in lines[index + 1 :]:
+            following_stripped = following.strip()
+            if not following_stripped or following_stripped.startswith(
+                ("#", "{{")
+            ):
+                continue
+            following_indent = len(following) - len(following.lstrip(" \t"))
+            if following_indent <= indent:
+                break
+            match = re.match(r"-\s*path:\s*(.+)$", following_stripped)
+            if match is not None:
+                return _value_file_scalar(match.group(1)), prefix
+        return None, prefix
+    return None, ""
+
+
+def parse_hosted_cluster_template(
+    text: str, manifest_path: str
+) -> HostedClusterTemplate | None:
+    """Parse a hub template that generates an Application per hosted cluster.
+
+    Returns ``None`` when the template has no git ``directories`` generator;
+    callers decide whether its directories apply to a hub.
+    """
+
+    directories_path, path_prefix = _generator_entry(text, "directories")
+    if directories_path is None:
+        return None
+    gate_path, _gate_prefix = _generator_entry(text, "files")
+    block = _template_block(text)
+    template_name, release_name, namespace, parameters = template_render_fields(
+        text
+    )
+    return HostedClusterTemplate(
+        manifest_path=manifest_path,
+        directories_path=directories_path,
+        path_prefix=path_prefix,
+        gate_path=gate_path,
+        application_name=template_name,
+        release_name=release_name,
+        namespace=namespace,
+        chart_path=_template_child_value(block, "source", "path"),
+        value_files=parse_value_files(text),
+        parameters=parameters,
+    )
+
+
+def hosted_cluster_directories(tree: Mapping[str, Any], hub: str) -> list[str]:
+    """Return every directory under ``hosted-clusters/<hub>/``, sorted.
+
+    Files directly under the hub directory are not clusters; a name counts
+    as a directory only when the tree holds something beneath it.
+    """
+
+    prefix = f"hosted-clusters/{hub}/"
+    names: set[str] = set()
+    for path in tree:
+        if not path.startswith(prefix):
+            continue
+        rest = path[len(prefix) :]
+        if "/" in rest:
+            names.add(rest.split("/", 1)[0])
+    return sorted(names)
+
+
+@dataclass(frozen=True)
+class HubApplication:
+    """One ``kind: Application`` template under the hub templates."""
+
+    manifest_path: str
+    application_name: str | None = None
+    source_path: str | None = None
+    namespace: str | None = None
+
+
+def parse_hub_application(text: str, manifest_path: str) -> HubApplication | None:
+    """Parse one hub ``kind: Application`` template.
+
+    Returns ``None`` for any other kind. The values stay raw, with the hub
+    placeholder unfilled; callers resolve them with ``resolve_hub_value``.
+    """
+
+    lines = text.splitlines()
+    if not any(
+        re.fullmatch(r"kind:\s*Application\s*", line.strip())
+        for line in lines
+    ):
+        return None
+    return HubApplication(
+        manifest_path=manifest_path,
+        application_name=application_set_name(text),
+        source_path=_template_child_value(lines, "source", "path"),
+        namespace=_template_child_value(lines, "destination", "namespace"),
     )
 
 
@@ -496,8 +731,8 @@ def parse_application_set(
         ),
         None,
     )
-    template_name, release_name, destination_namespace = template_render_fields(
-        text
+    template_name, release_name, destination_namespace, parameters = (
+        template_render_fields(text)
     )
     return ApplicationSet(
         name=name,
@@ -513,6 +748,7 @@ def parse_application_set(
         release_name=release_name,
         destination_namespace=destination_namespace,
         elements=parse_list_elements(text),
+        parameters=parameters,
     )
 
 
@@ -867,6 +1103,39 @@ def chart_enabled(
     return value is not None
 
 
+def selected_generators(
+    tree: dict[str, Any],
+    hub: str,
+    workload: str,
+    labels: Any,
+    placements: list[Placement],
+    application_sets: list[ApplicationSet],
+) -> Iterator[tuple[ApplicationSet, ApplicationSetGenerator]]:
+    """Yield each template and generator entry that delivers to a workload.
+
+    The hub gate, the per-cluster gate and the placement match are the same
+    selection that builds chart rows, in the same order.
+    """
+
+    matched = matched_placement_names(placements, labels)
+    for application_set in application_sets:
+        for generator in application_set.generator_entries:
+            if (
+                generator.gate_path is not None
+                and gated_path_for_hub(generator.gate_path, hub) not in tree
+            ):
+                continue
+            if generator.cluster_gate_path is not None:
+                cluster_gate = gated_path_for_hub(generator.cluster_gate_path, hub)
+                cluster_gate = cluster_gate.replace("{{`{{name}}`}}", workload)
+                cluster_gate = re.sub(r"\{\{\s*name\s*\}\}", lambda _: workload, cluster_gate)
+                if cluster_gate not in tree:
+                    continue
+            if generator.placement not in matched:
+                continue
+            yield application_set, generator
+
+
 def workload_chart_rows(
     tree: dict[str, Any],
     hub: str,
@@ -886,25 +1155,12 @@ def workload_chart_rows(
     manifest order, falling back to the conventional hub and cluster paths.
     """
 
-    matched = matched_placement_names(placements, labels)
     by_name = {placement.name: placement for placement in placements}
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for application_set, generator in (
-        (application_set, generator)
-        for application_set in application_sets
-        for generator in application_set.generator_entries
+    for application_set, generator in selected_generators(
+        tree, hub, workload, labels, placements, application_sets
     ):
-        if generator.gate_path is not None and gated_path_for_hub(generator.gate_path, hub) not in tree:
-            continue
-        if generator.cluster_gate_path is not None:
-            cluster_gate = gated_path_for_hub(generator.cluster_gate_path, hub)
-            cluster_gate = cluster_gate.replace("{{`{{name}}`}}", workload)
-            cluster_gate = re.sub(r"\{\{\s*name\s*\}\}", lambda _: workload, cluster_gate)
-            if cluster_gate not in tree:
-                continue
-        if generator.placement not in matched:
-            continue
         placement = by_name.get(generator.placement or "")
         feature_label = placement_feature_label(placement)
         for chart, is_component in (

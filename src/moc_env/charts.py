@@ -72,6 +72,8 @@ class ChartCluster:
         default_factory=dict
     )
     render_inputs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    hosted_cluster_applications: tuple[dict[str, Any], ...] = ()
+    kustomize_applications: tuple[dict[str, Any], ...] = ()
     hub: str = ""
 
 
@@ -88,6 +90,7 @@ class HubChartList:
     release_name: str | None = None
     destination_namespace: str | None = None
     elements: tuple[feature_charts.ListElement, ...] = ()
+    parameters: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -108,6 +111,7 @@ class ChartManifest:
     release_name: str | None = None
     namespace: str | None = None
     element: tuple[tuple[str, str], ...] = ()
+    parameters: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -280,6 +284,7 @@ def _hub_chart_lists(
                 release_name=parsed.release_name,
                 destination_namespace=parsed.destination_namespace,
                 elements=parsed.elements,
+                parameters=parsed.parameters,
             )
         )
     return lists, unrecognized
@@ -548,11 +553,33 @@ def _unresolved_render_names() -> dict[str, Any]:
     """Report every render-input name as null and unresolved."""
 
     return {
+        "helm_parameters": [],
         "application_name": None,
         "release_name": None,
         "namespace": None,
         "render_inputs_unresolved": list(_RENDER_NAME_KEYS),
     }
+
+
+def _helm_parameter_entries(
+    parameters: Sequence[tuple[str, str]],
+    resolve: Callable[[str], str | None],
+) -> tuple[list[dict[str, Any]], bool]:
+    """Resolve one manifest's helm parameters, in manifest order.
+
+    Returns the entries and whether every name and value resolved. An
+    unresolved entry keeps its place with a null value.
+    """
+
+    entries: list[dict[str, Any]] = []
+    resolved_all = True
+    for name, value in parameters:
+        resolved_name = resolve(name)
+        resolved_value = resolve(value)
+        if resolved_name is None or resolved_value is None:
+            resolved_all = False
+        entries.append({"name": resolved_name, "value": resolved_value})
+    return entries, resolved_all
 
 
 def _render_names(
@@ -567,11 +594,21 @@ def _render_names(
     release name, so a missing ``release_name`` or ``namespace`` is null but
     not unresolved. A manifest whose template declares no ``metadata.name``
     cannot name the generated Application, so ``application_name`` is null
-    and listed as unresolved.
+    and listed as unresolved. ``helm_parameters`` resolves the same way and
+    is listed only when one of its entries fails.
     """
+
+    def resolve(value: str) -> str | None:
+        return feature_charts.resolve_template_value(
+            value, hub, cluster, chart, source.element
+        )
 
     names: dict[str, Any] = {}
     unresolved: list[str] = []
+    parameters, parameters_resolved = _helm_parameter_entries(
+        source.parameters, resolve
+    )
+    names["helm_parameters"] = parameters
     for key, raw in (
         ("application_name", source.application_name),
         ("release_name", source.release_name),
@@ -582,16 +619,41 @@ def _render_names(
             if key == "application_name":
                 unresolved.append(key)
             continue
-        resolved = feature_charts.resolve_template_value(
-            raw, hub, cluster, chart, source.element
-        )
+        resolved = resolve(raw)
         if resolved is None:
             names[key] = None
             unresolved.append(key)
         else:
             names[key] = resolved
+    if not parameters_resolved:
+        unresolved.append("helm_parameters")
     names["render_inputs_unresolved"] = unresolved
     return names
+
+
+def _names_without_value_files(
+    hub: str, cluster: str, chart: str, source: ChartManifest
+) -> dict[str, Any]:
+    """Resolve parameters but not names, when value files cannot resolve."""
+
+    def resolve(value: str) -> str | None:
+        return feature_charts.resolve_template_value(
+            value, hub, cluster, chart, source.element
+        )
+
+    parameters, parameters_resolved = _helm_parameter_entries(
+        source.parameters, resolve
+    )
+    unresolved = list(_RENDER_NAME_KEYS)
+    if not parameters_resolved:
+        unresolved.append("helm_parameters")
+    return {
+        "helm_parameters": parameters,
+        "application_name": None,
+        "release_name": None,
+        "namespace": None,
+        "render_inputs_unresolved": unresolved,
+    }
 
 
 def _render_input_for(
@@ -631,7 +693,7 @@ def _render_input_for(
                 "value_files_reason": UNRESOLVED_REASON.format(
                     manifest=source.path
                 ),
-            } | _unresolved_render_names()
+            } | _names_without_value_files(hub, cluster, chart, source)
         files.append({"path": path, "exists": path in tree})
     return {
         "chart_path": f"charts/{chart}",
@@ -662,6 +724,205 @@ def _chart_render_inputs(
             _render_input_for(tree, hub, cluster, chart, row, source),
         )
     return inputs
+
+
+def _hosted_cluster_applications(
+    tree: dict[str, Any], hub: str, read: feature_charts.TextReader
+) -> tuple[dict[str, Any], ...]:
+    """Describe the Applications the hub templates generate per hosted cluster.
+
+    A template applies to a hub when its git ``directories`` generator lists
+    the directories under ``hosted-clusters/<hub>/`` and its git ``files``
+    gate, when present, exists for the hub. Ungated templates come first,
+    then gated ones, and every hosted cluster directory of the hub is
+    listed whether or not it is selected for display.
+    """
+
+    templates: list[feature_charts.HostedClusterTemplate] = []
+    for path in _application_set_files(tree, HUB_TEMPLATES_PREFIX):
+        text, _error = read(path)
+        if text is None:
+            continue
+        template = feature_charts.parse_hosted_cluster_template(text, path)
+        if template is None:
+            continue
+        directories = feature_charts.gated_path_for_hub(
+            template.directories_path, hub
+        )
+        if not directories.startswith(f"hosted-clusters/{hub}/") or not directories.endswith("*"):
+            continue
+        if (
+            template.gate_path is not None
+            and feature_charts.gated_path_for_hub(template.gate_path, hub)
+            not in tree
+        ):
+            continue
+        templates.append(template)
+    if not templates:
+        return ()
+    ungated = sorted(
+        (item for item in templates if item.gate_path is None),
+        key=lambda item: item.manifest_path,
+    )
+    gated = sorted(
+        (item for item in templates if item.gate_path is not None),
+        key=lambda item: item.manifest_path,
+    )
+    return tuple(
+        _hosted_cluster_entry(tree, hub, cluster, template)
+        for cluster in feature_charts.hosted_cluster_directories(tree, hub)
+        for template in (*ungated, *gated)
+    )
+
+
+def _hosted_cluster_entry(
+    tree: Mapping[str, Any],
+    hub: str,
+    cluster: str,
+    template: feature_charts.HostedClusterTemplate,
+) -> dict[str, Any]:
+    """Resolve one hosted cluster's generated Application."""
+
+    cluster_path = f"hosted-clusters/{hub}/{cluster}"
+
+    def resolve(value: str) -> str | None:
+        return feature_charts.resolve_hosted_value(
+            value, hub, cluster, cluster_path, template.path_prefix
+        )
+
+    unresolved: list[str] = []
+    names: dict[str, Any] = {}
+    for key, raw in (
+        ("application_name", template.application_name),
+        ("release_name", template.release_name),
+        ("namespace", template.namespace),
+    ):
+        if raw is None:
+            names[key] = None
+            if key == "application_name":
+                unresolved.append(key)
+            continue
+        resolved = resolve(raw)
+        names[key] = resolved
+        if resolved is None:
+            unresolved.append(key)
+    parameters, parameters_resolved = _helm_parameter_entries(
+        template.parameters, resolve
+    )
+    if not parameters_resolved:
+        unresolved.append("helm_parameters")
+    files: list[dict[str, Any]] = []
+    value_files_resolved = True
+    for entry in template.value_files:
+        resolved = resolve(entry)
+        if resolved is None:
+            value_files_resolved = False
+            break
+        path = resolved.lstrip("/")
+        files.append({"path": path, "exists": path in tree})
+    if not value_files_resolved:
+        files = []
+    chart_path = resolve(template.chart_path) if template.chart_path else None
+    return {
+        "cluster": cluster,
+        "chart": chart_path.rsplit("/", 1)[-1] if chart_path else None,
+        "chart_path": chart_path,
+        "manifest": template.manifest_path,
+        **names,
+        "value_files": files,
+        "value_files_resolved": value_files_resolved,
+        "helm_parameters": parameters,
+        "render_inputs_unresolved": unresolved,
+    }
+
+
+def _kustomize_entry(
+    tree: Mapping[str, Any],
+    manifest: str,
+    application_name: str | None,
+    source_path: str | None,
+    namespace: str | None,
+    resolve: Callable[[str], str | None],
+) -> dict[str, Any]:
+    """Resolve one kustomize delivery."""
+
+    path = resolve(source_path) if source_path is not None else None
+    return {
+        "application_name": (
+            resolve(application_name) if application_name is not None else None
+        ),
+        "manifest": manifest,
+        "path": path,
+        "exists": path is not None and f"{path}/kustomization.yaml" in tree,
+        "namespace": resolve(namespace) if namespace is not None else None,
+    }
+
+
+def _hub_kustomize_applications(
+    tree: dict[str, Any], hub: str, read: feature_charts.TextReader
+) -> tuple[dict[str, Any], ...]:
+    """Describe the kustomize Applications a hub deploys to itself."""
+
+    def resolve(value: str) -> str | None:
+        return feature_charts.resolve_hub_value(value, hub)
+
+    entries: list[dict[str, Any]] = []
+    for path in _application_set_files(tree, HUB_TEMPLATES_PREFIX):
+        text, _error = read(path)
+        if text is None:
+            continue
+        application = feature_charts.parse_hub_application(text, path)
+        if (
+            application is None
+            or application.source_path is None
+            or not application.source_path.startswith("kustomize/")
+        ):
+            continue
+        entries.append(
+            _kustomize_entry(
+                tree,
+                path,
+                application.application_name,
+                application.source_path,
+                application.namespace,
+                resolve,
+            )
+        )
+    return tuple(entries)
+
+
+def _workload_kustomize_applications(
+    tree: dict[str, Any],
+    hub: str,
+    workload: str,
+    labels: Any,
+    placements: list[feature_charts.Placement],
+    application_sets: Sequence[feature_charts.ApplicationSet],
+) -> tuple[dict[str, Any], ...]:
+    """Describe the kustomize deliveries a workload's placements select."""
+
+    def resolve(value: str) -> str | None:
+        return feature_charts.resolve_template_value(value, hub, workload, "")
+
+    entries: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for application_set, _generator in feature_charts.selected_generators(
+        tree, hub, workload, labels, placements, list(application_sets)
+    ):
+        if application_set.kustomize_path is None or application_set.name in seen:
+            continue
+        seen.add(application_set.name)
+        entries.append(
+            _kustomize_entry(
+                tree,
+                application_set.manifest_path,
+                application_set.template_name,
+                application_set.kustomize_path,
+                application_set.destination_namespace,
+                resolve,
+            )
+        )
+    return tuple(entries)
 
 
 def _json_chart_rows(
@@ -821,6 +1082,19 @@ def _drop_in_manifest(
         if isinstance(raw_files, list)
         else ()
     )
+    raw_parameters = helm.get("parameters") if isinstance(helm, dict) else None
+    parameters = (
+        tuple(
+            (
+                str(item.get("name")),
+                _drop_in_parameter_text(item.get("value")),
+            )
+            for item in raw_parameters
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        )
+        if isinstance(raw_parameters, list)
+        else ()
+    )
     destination = spec.get("destination") if isinstance(spec, dict) else None
     namespace = (
         destination.get("namespace") if isinstance(destination, dict) else None
@@ -833,7 +1107,16 @@ def _drop_in_manifest(
         application_name=_text_or_none(application_name),
         release_name=_text_or_none(release_name),
         namespace=_text_or_none(namespace),
+        parameters=parameters,
     )
+
+
+def _drop_in_parameter_text(value: Any) -> str:
+    """Return one drop-in parameter value as template text."""
+
+    if isinstance(value, str):
+        return value
+    return "" if value is None else str(value)
 
 
 def _text_or_none(value: Any) -> str | None:
@@ -865,6 +1148,7 @@ def _hub_override_sources(
                     release_name=item.release_name,
                     namespace=item.destination_namespace,
                     element=feature_charts.element_keys(item.elements, chart),
+                    parameters=item.parameters,
                 ),
             )
     prefix = f"apps/{hub}/"
@@ -900,6 +1184,7 @@ def _workload_override_sources(
                     release_name=item.release_name,
                     namespace=item.destination_namespace,
                     element=feature_charts.element_keys(item.elements, chart),
+                    parameters=item.parameters,
                 ),
             )
     return sources
@@ -1130,6 +1415,12 @@ def collect_chart_inventory(
                     render_inputs=_chart_render_inputs(
                         tree, hub, hub, hub_rows, hub_sources
                     ),
+                    hosted_cluster_applications=_hosted_cluster_applications(
+                        tree, hub, read
+                    ),
+                    kustomize_applications=_hub_kustomize_applications(
+                        tree, hub, read
+                    ),
                     hub=hub,
                 )
             )
@@ -1163,6 +1454,16 @@ def collect_chart_inventory(
                     )
             override_charts = ()
             not_compared = ()
+            kustomize: tuple[dict[str, Any], ...] = ()
+            if error is None:
+                kustomize = _workload_kustomize_applications(
+                    tree,
+                    hub,
+                    name,
+                    labels,
+                    placements or [],
+                    application_sets,
+                )
             workload_sources = _workload_override_sources(rows, application_sets)
             if include_overrides:
                 override_charts, not_compared = _cluster_overrides(
@@ -1193,6 +1494,7 @@ def collect_chart_inventory(
                     render_inputs=_chart_render_inputs(
                         tree, hub, name, rows, workload_sources
                     ),
+                    kustomize_applications=kustomize,
                     hub=hub,
                 )
             )
@@ -2257,6 +2559,13 @@ def render_chart_inventory(
                     ),
                 ),
             }
+            if cluster.kind == "hub":
+                entry["hosted_cluster_applications"] = [
+                    dict(item) for item in cluster.hosted_cluster_applications
+                ]
+            entry["kustomize_applications"] = [
+                dict(item) for item in cluster.kustomize_applications
+            ]
             if cluster.error:
                 entry["error"] = cluster.error
             clusters[cluster.name] = entry

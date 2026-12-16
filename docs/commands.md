@@ -193,7 +193,42 @@ of the same list element as the component. When resolution fails,
 `null`, and all three are listed in `render_inputs_unresolved`. One row:
 
 ```json
-{"chart": "metallb", "chart_path": "charts/metallb", "manifest": "applicationsets/templates/managed/all-managed-clusters.yaml", "value_files": [{"path": "values/example-infra/metallb.yaml", "exists": true}], "value_files_resolved": true, "application_name": "example-workload0-metallb", "release_name": "metallb", "namespace": null, "render_inputs_unresolved": []}
+{"chart": "metallb", "chart_path": "charts/metallb", "manifest": "applicationsets/templates/managed/all-managed-clusters.yaml", "value_files": [{"path": "values/example-infra/metallb.yaml", "exists": true}], "value_files_resolved": true, "helm_parameters": [], "application_name": "example-workload0-metallb", "release_name": "metallb", "namespace": null, "render_inputs_unresolved": []}
+```
+
+Every chart row also carries `helm_parameters`, the manifest's
+`helm.parameters` list in manifest order as `{"name", "value"}` objects with
+the same placeholders filled in. It is `[]` when the manifest sets none; an
+entry whose value cannot be resolved is `null` and `helm_parameters` is
+listed in `render_inputs_unresolved`. One row with parameters:
+
+```json
+{"chart": "example-keeper", "helm_parameters": [{"name": "clusterName", "value": "example-workload0"}]}
+```
+
+Outside the chart rows, each cluster entry lists the rest of what reaches it.
+Hub entries carry `hosted_cluster_applications`: one entry per directory under
+`hosted-clusters/<hub>/` for each hub template whose git `directories`
+generator lists those directories, with the cluster-creating template first
+and any marker-gated template after it. The goTemplate placeholders
+`.path.basename` and `.path.path` (written under the generator's
+`pathParamPrefix`) resolve to the cluster directory name and its path, along
+with the same names, value files, parameters and unresolved list as chart
+rows. One entry:
+
+```json
+{"cluster": "example-workload0", "chart": "example-keeper", "chart_path": "charts/example-keeper", "manifest": "applicationsets/templates/hub/example-clusters.yaml", "application_name": "cluster-example-workload0", "release_name": null, "namespace": "example-ns", "value_files": [{"path": "hosted-clusters/example-infra/values.yaml", "exists": true}, {"path": "hosted-clusters/example-infra/example-workload0/values.yaml", "exists": true}], "value_files_resolved": true, "helm_parameters": [], "render_inputs_unresolved": []}
+```
+
+Every cluster entry, hub and workload, carries `kustomize_applications`: the
+kustomize deliveries that are not Helm charts — a hub `kind: Application`
+template whose source path is under `kustomize/`, or a managed ApplicationSet
+with a kustomize source path, for the clusters its placement selects. `path`
+is the resolved overlay directory and `exists` says whether its
+`kustomization.yaml` is in the tree. One entry:
+
+```json
+{"application_name": "example-workload0-example-veil", "manifest": "applicationsets/templates/managed/example-veil.yaml", "path": "kustomize/example-veil/overlays/example-workload0", "exists": true, "namespace": "example-ns"}
 ```
 
 `--details` adds delivery and values-layering sections to the cluster view. It is
